@@ -247,8 +247,8 @@ int main() {
     constexpr std::array<Service, 6> services{{
         {"DataAccess",      "MistLand_DataAccess",      false, 0},
         {"LoginServer",     "MistLand_LoginServer",     true, net::LoginPort},
+        {"InstanceManager", "MistLand_InstanceManager", true, net::InstancePort},
         {"GatewayServer",   "MistLand_GatewayServer",   true, net::GatewayPort},
-        {"InstanceManager", "MistLand_InstanceManager", false, net::InstancePort},
         {"AutoServer",      "MistLand_AutoServer",      false, 0},
         {"WorldServer UE",  "MistLand_ClientServer",    false, 0},
     }};

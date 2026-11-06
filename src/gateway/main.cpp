@@ -1,7 +1,6 @@
 #include "servercommon/Net.h"
 
 #include <algorithm>
-#include <cctype>
 #include <iostream>
 #include <string>
 
@@ -14,6 +13,34 @@ bool ValidWorldId(const std::string& id) {
                       (c >= '0' && c <= '9') ||
                       c == '_' || c == '-';
            });
+}
+
+bool AskInstanceManager(const std::string& command, std::string& reply) {
+    using namespace mistland::net;
+    const Socket manager = ConnectLoopback(InstancePort);
+    if (manager == InvalidSocket) return false;
+
+    SetReceiveTimeout(manager, 2);
+    const bool success =
+        SendLine(manager, command) && ReceiveLine(manager, reply);
+    Close(manager);
+    return success;
+}
+
+std::string LookupWorld(const std::string& id) {
+    if (!ValidWorldId(id)) return "ERR_INVALID_ID";
+
+    std::string reply;
+    if (!AskInstanceManager("WHERE " + id, reply)) {
+        return "ERR_INSTANCE_MANAGER_OFFLINE";
+    }
+
+    // WHERE reports a live process, NOT map readiness.
+    if (reply.rfind("PORT ", 0) == 0) {
+        return "WORLD_PENDING " + reply.substr(5);
+    }
+    if (reply == "ERR_NOT_FOUND") return "WORLD_NOT_FOUND";
+    return "ERR_WORLD_LOOKUP";
 }
 } // namespace
 
@@ -44,6 +71,15 @@ int main() {
         return 1;
     }
 
+    std::string managerResponse;
+    if (!AskInstanceManager("PING", managerResponse) ||
+        managerResponse != "PONG") {
+        std::cerr << "GatewayServer: InstanceManager nao respondeu. "
+                     "Inicie pelo MistLand_Launcher.\n";
+        return 1;
+    }
+    std::cout << "Gateway conectado ao InstanceManager.\n";
+
     const net::Socket listener = net::ListenLoopback(net::GatewayPort);
     if (listener == net::InvalidSocket) {
         std::cerr << "GatewayServer: nao foi possivel abrir 127.0.0.1:"
@@ -64,17 +100,32 @@ int main() {
         net::SetReceiveTimeout(peer, 3);
         std::string command;
         if (net::ReceiveLine(peer, command)) {
+            std::string reply;
             if (command == "PING") {
-                net::SendLine(peer, "PONG");
-            } else if (command.rfind("WORLD_HELLO ", 0) == 0 &&
-                       ValidWorldId(command.substr(12))) {
+                reply = "PONG";
+            } else if (command == "INSTANCE_STATUS") {
+                if (!AskInstanceManager("STATUS", reply)) {
+                    reply = "ERR_INSTANCE_MANAGER_OFFLINE";
+                } else if (reply.rfind("INSTANCES ", 0) != 0) {
+                    reply = "ERR_INSTANCE_MANAGER_REPLY";
+                }
+            } else if (command.rfind("WORLD_LOOKUP ", 0) == 0) {
+                reply = LookupWorld(command.substr(13));
+            } else if (command.rfind("WORLD_HELLO ", 0) == 0) {
                 const std::string worldId = command.substr(12);
-                if (net::SendLine(peer, "WORLD_ACK")) {
-                    std::cout << "Handshake de world recebido: " << worldId << '\n';
+                const std::string lookup = LookupWorld(worldId);
+                // Handshake is local-only. Acknowledge process registration,
+                // not authentication of the world or readiness for players.
+                if (lookup.rfind("WORLD_PENDING ", 0) == 0) {
+                    reply = "WORLD_ACK";
+                    std::cout << "World process recognized: " << worldId << '\n';
+                } else {
+                    reply = lookup;
                 }
             } else {
-                net::SendLine(peer, "ERR_UNSUPPORTED");
+                reply = "ERR_UNSUPPORTED";
             }
+            net::SendLine(peer, reply);
         }
         net::Close(peer);
     }
