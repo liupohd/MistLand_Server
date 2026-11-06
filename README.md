@@ -1,41 +1,42 @@
-# MistLand Server — Backend C++ (C02)
+# MistLand Server — C03 (Launcher)
 
-**Checkpoint C02 — 2026-11-06: primeiros servicos de rede.**
+Checkpoint C03, 2026-11-06. Projeto C++17, compilado via CMake no Visual Studio 2022 x64.
 
-## Arquitetura
-- \`LoginServer\`: futuro login, contas, sessoes e coordenacao com persistencia.
-- \`GatewayServer\`: futura entrada de jogadores e roteamento para mundos/instancias.
-- \`GameWorld\`: gameplay autoritativo sera o **Dedicated Server da Unreal Engine 5.8**, compilado a partir do repositorio MistLand_Client, evitando simulacao duplicada no backend.
-- \`DataAccess\`, \`ServerCommon\`, \`InstanceManager\`: responsabilidades preservadas como arquitetura; serao implementadas quando integradas a fluxos reais.
-- \`CrossServer\` legado nao sera portado como servico: suas responsabilidades relevantes serao revistas para o novo \`InstanceManager\`.
+## Executaveis
+- MistLand_Launcher: inicia e supervisiona os outros executaveis.
+- MistLand_LoginServer: escuta somente 127.0.0.1:42010 e responde PING.
+- MistLand_GatewayServer: valida LoginServer ao iniciar; escuta somente 127.0.0.1:42020 e responde PING.
 
-## Implementado neste checkpoint
-- Projeto CMake C++17 com executaveis \`MistLand_LoginServer\` e \`MistLand_GatewayServer\`.
-- Camada comum TCP compatível com Windows (Winsock2) e Linux.
-- LoginServer escuta **127.0.0.1:42010**; GatewayServer verifica o LoginServer ao iniciar e escuta **127.0.0.1:42020**.
-- Protocolo interno inicial, texto ASCII com uma linha de ate 256 bytes: \`REGISTER_GATEWAY\` / \`LOGIN_ACK\`, \`PING\` / \`PONG\`, \`WORLD_HELLO <id>\` / \`WORLD_ACK\`.
-- Conexoes sao respondidas e fechadas. O handshake WORLD_HELLO **nao** cria sessao de mundo persistente.
+Os tres executaveis sao produzidos na mesma pasta de build.
 
-## Compilar no Visual Studio
-Abra a pasta do repositório no Visual Studio 2022 com suporte a CMake e C++. Selecione a configuracao x64 e compile os targets \`MistLand_LoginServer\` e \`MistLand_GatewayServer\`. Inicie o LoginServer antes do GatewayServer.
+## Compilacao (Developer Command Prompt do VS 2022, x64)
+    cmake -S . -B build -A x64
+    cmake --build build --config Debug
+    build\MistLand\Debug\MistLand_Launcher.exe
 
-Alternativamente, com CMake configurado:
-\`\`\`powershell
-cmake -S . -B build -A x64
-cmake --build build --config Debug
-\`\`\`
-Em geradores como Ninja, omita \`-A x64\` e use o ambiente x64 do compilador.
+Com gerador Ninja, nao use "-A x64" e procure o launcher em build/MistLand.
 
-## Limites de seguranca e progresso
-- **Somente comunicacao interna em loopback**: ainda nao ha porta publica, autenticacao de usuarios, persistencia, TLS/mTLS, tokens entre servicos, reconexao automatica, heartbeats ou registro persistente de instancias.
-- O handshake local **nao equivale a autenticacao**. Nao exponha as portas na Internet.
-- O protocolo original nao foi copiado: a analise identificou o acoplamento LoginServer ↔ Gateway ↔ GameWorld e as dependencias antigas de rede/RMI/DB; os modulos novos nao dependem dessas bibliotecas.
-- O codigo foi preparado como base definitiva, mas a compilacao no Visual Studio e o funcionamento nesta maquina ainda precisam ser confirmados pelo usuario.
+## Servicos reconhecidos, na ordem
+1. MistLand_DataAccess — opcional, ainda nao implementado
+2. MistLand_LoginServer — obrigatorio, implementado em C02
+3. MistLand_GatewayServer — obrigatorio, implementado em C02
+4. MistLand_InstanceManager — opcional, previsto para substituir CrossServer
+5. MistLand_AutoServer — opcional, a analisar no original
+6. MistLand_ClientServer — opcional, futuro servidor dedicado Unreal 5.8
 
-## Fontes originais (referencia, nao importadas)
-- [MistLand_Server no Google Drive](https://drive.google.com/drive/folders/1ijPrDOJjCa81KInbKTTZGwIhN5o1Xkzo), especialmente \`src/loginserver\`, \`src/gateway\`, \`src/gameworld\`, \`src/servercommon\`, \`src/dataaccess\` e \`src/crossserver\`.
-- Cliente original Unity/Lua: [MistLand_client](https://drive.google.com/drive/folders/1MNH3b4CupIHGVauCfI_1LAyOssnd3T6d).
-- Sistema web e SQL: [MistLand_site](https://drive.google.com/drive/folders/1lNZt5LVW_LCDcNGboiV5j082x1jZ7Y1n).
+Os binarios opcionais so sao iniciados se estiverem na mesma pasta do launcher. Quando houver InstanceManager, ele sera responsavel por iniciar os mundos Unreal, portanto o launcher nao iniciara o WorldServer automaticamente. O empacotamento de Unreal precisa incluir seus recursos e dependencias; um arquivo .exe isolado pode nao bastar.
+
+## Comportamento e limites
+- O launcher checa portas em uso e aguarda PING/PONG de LoginServer e GatewayServer antes de seguir.
+- Se algum processo terminar, o launcher encerra o conjunto. Nao ha reinicio automatico.
+- Ctrl+C interrompe os filhos; no Windows, o Job Object provoca encerramento forcado, portanto ainda NAO ha parada graciosa adequada para processos com gravacao em banco.
+- Os servicos atuais sao locais e basicos; nao implementar autenticacao ou portas publicas antes de adicionar seguranca e contratos.
+- A compilacao e o funcionamento no Visual Studio Windows ainda precisam ser confirmados nesta maquina.
+
+## Projeto original como referencia
+- [Servidor antigo: LoginServer, Gateway, GameWorld, DataAccess e CrossServer](https://drive.google.com/drive/folders/1ijPrDOJjCa81KInbKTTZGwIhN5o1Xkzo)
+- [Cliente Unity e Lua](https://drive.google.com/drive/folders/1MNH3b4CupIHGVauCfI_1LAyOssnd3T6d)
+- [Site/API/SQL](https://drive.google.com/drive/folders/1lNZt5LVW_LCDcNGboiV5j082x1jZ7Y1n)
 
 ## Metodo
-Desenvolvimento direto na \`main\`, commits como checkpoints, sem branches ou sistemas de teste paralelos. O proprio projeto sera usado para validacao. Cada checkpoint declara exatamente o que esta funcional e o que ainda e planejado.
+Trabalhar na main, com commits como checkpoints. Sem branches extras nem suites ou projetos paralelos de teste. Os executaveis de mundo e instancias ainda serao integrados a partir da Unreal Engine 5.8.

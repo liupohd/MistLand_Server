@@ -5,9 +5,10 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_library(MistLandServerCommon STATIC
-    src/servercommon/Net.cpp
-)
+# Todos os executaveis na mesma pasta (Visual Studio acrescenta Debug/Release).
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MistLand")
+
+add_library(MistLandServerCommon STATIC src/servercommon/Net.cpp)
 target_include_directories(MistLandServerCommon PUBLIC src)
 
 if(WIN32)
@@ -16,16 +17,20 @@ endif()
 
 add_executable(MistLand_LoginServer src/loginserver/main.cpp)
 add_executable(MistLand_GatewayServer src/gateway/main.cpp)
+add_executable(MistLand_Launcher src/launcher/main.cpp)
 
-target_link_libraries(MistLand_LoginServer PRIVATE MistLandServerCommon)
-target_link_libraries(MistLand_GatewayServer PRIVATE MistLandServerCommon)
+foreach(service MistLand_LoginServer MistLand_GatewayServer MistLand_Launcher)
+    target_link_libraries(${service} PRIVATE MistLandServerCommon)
+endforeach()
 
 if(MSVC)
     target_compile_options(MistLandServerCommon PRIVATE /W4)
-    target_compile_options(MistLand_LoginServer PRIVATE /W4)
-    target_compile_options(MistLand_GatewayServer PRIVATE /W4)
+    foreach(service MistLand_LoginServer MistLand_GatewayServer MistLand_Launcher)
+        target_compile_options(${service} PRIVATE /W4)
+    endforeach()
 else()
     target_compile_options(MistLandServerCommon PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(MistLand_LoginServer PRIVATE -Wall -Wextra -Wpedantic)
-    target_compile_options(MistLand_GatewayServer PRIVATE -Wall -Wextra -Wpedantic)
+    foreach(service MistLand_LoginServer MistLand_GatewayServer MistLand_Launcher)
+        target_compile_options(${service} PRIVATE -Wall -Wextra -Wpedantic)
+    endforeach()
 endif()

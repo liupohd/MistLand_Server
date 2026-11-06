@@ -410,3 +410,8 @@ FodyWeavers.xsd
 *.pem
 *.key
 *.p12
+
+# CMake and Visual Studio local build directories
+/build/
+/out/
+/CMakeUserPresets.json
