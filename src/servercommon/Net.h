@@ -28,6 +28,7 @@ constexpr Socket InvalidSocket = -1;
 
 constexpr std::uint16_t LoginPort = 42010;
 constexpr std::uint16_t GatewayPort = 42020;
+constexpr std::uint16_t InstancePort = 42030;
 constexpr std::size_t MaximumLine = 256;
 
 class Runtime final {

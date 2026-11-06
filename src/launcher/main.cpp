@@ -248,7 +248,7 @@ int main() {
         {"DataAccess",      "MistLand_DataAccess",      false, 0},
         {"LoginServer",     "MistLand_LoginServer",     true, net::LoginPort},
         {"GatewayServer",   "MistLand_GatewayServer",   true, net::GatewayPort},
-        {"InstanceManager", "MistLand_InstanceManager", false, 0},
+        {"InstanceManager", "MistLand_InstanceManager", false, net::InstancePort},
         {"AutoServer",      "MistLand_AutoServer",      false, 0},
         {"WorldServer UE",  "MistLand_ClientServer",    false, 0},
     }};

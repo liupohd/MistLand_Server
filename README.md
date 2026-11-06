@@ -1,42 +1,46 @@
-# MistLand Server — C03 (Launcher)
+# MistLand Server — C04
 
-Checkpoint C03, 2026-11-06. Projeto C++17, compilado via CMake no Visual Studio 2022 x64.
+Servidor modular C++17 para MistLand, inspirado na estrutura do jogo original, sem importar o protocolo legado.
 
-## Executaveis
-- MistLand_Launcher: inicia e supervisiona os outros executaveis.
-- MistLand_LoginServer: escuta somente 127.0.0.1:42010 e responde PING.
-- MistLand_GatewayServer: valida LoginServer ao iniciar; escuta somente 127.0.0.1:42020 e responde PING.
+## Servicos incluidos
+- MistLand_LoginServer: rede interna em 127.0.0.1:42010.
+- MistLand_GatewayServer: registra-se no LoginServer e escuta 127.0.0.1:42020.
+- MistLand_InstanceManager: controla processos de mundos Unreal em 127.0.0.1:42030.
+- MistLand_Launcher: inicia e supervisiona os servicos existentes na ordem correta; encerra o conjunto se um processo essencial falhar.
 
-Os tres executaveis sao produzidos na mesma pasta de build.
+## Como compilar no Visual Studio 2022
+Abra a pasta do repositorio como projeto CMake ou, no Developer Command Prompt x64:
 
-## Compilacao (Developer Command Prompt do VS 2022, x64)
-    cmake -S . -B build -A x64
+    cmake -S . -B build -G "Visual Studio 17 2022" -A x64
     cmake --build build --config Debug
     build\MistLand\Debug\MistLand_Launcher.exe
 
-Com gerador Ninja, nao use "-A x64" e procure o launcher em build/MistLand.
+LoginServer e GatewayServer continuam disponiveis no mesmo diretorio. Agora o InstanceManager tambem e compilado, e o launcher verifica sua resposta PING/PONG antes de continuar.
 
-## Servicos reconhecidos, na ordem
-1. MistLand_DataAccess — opcional, ainda nao implementado
-2. MistLand_LoginServer — obrigatorio, implementado em C02
-3. MistLand_GatewayServer — obrigatorio, implementado em C02
-4. MistLand_InstanceManager — opcional, previsto para substituir CrossServer
-5. MistLand_AutoServer — opcional, a analisar no original
-6. MistLand_ClientServer — opcional, futuro servidor dedicado Unreal 5.8
+## Instancias de mundos Unreal
+O InstanceManager inicia automaticamente uma instancia chamada "world" na porta 7800 **somente se** encontrar um servidor Unreal dedicado empacotado. Ele procura primeiro a variavel de ambiente MISTLAND_UNREAL_SERVER_EXE (caminho absoluto) e, se nao definida, o arquivo MistLand_ClientServer.exe na mesma pasta dos demais executaveis.
 
-Os binarios opcionais so sao iniciados se estiverem na mesma pasta do launcher. Quando houver InstanceManager, ele sera responsavel por iniciar os mundos Unreal, portanto o launcher nao iniciara o WorldServer automaticamente. O empacotamento de Unreal precisa incluir seus recursos e dependencias; um arquivo .exe isolado pode nao bastar.
+Os comandos locais do gerenciador sao uma linha de texto ASCII terminada com LF:
+- PING: PONG
+- STATUS: INSTANCES N
+- START nome: SPAWNED porta ou ERR_...
+- WHERE nome: PORT porta ou ERR_NOT_FOUND
+- STOP nome: STOPPED ou ERR_NOT_FOUND
 
-## Comportamento e limites
-- O launcher checa portas em uso e aguarda PING/PONG de LoginServer e GatewayServer antes de seguir.
-- Se algum processo terminar, o launcher encerra o conjunto. Nao ha reinicio automatico.
-- Ctrl+C interrompe os filhos; no Windows, o Job Object provoca encerramento forcado, portanto ainda NAO ha parada graciosa adequada para processos com gravacao em banco.
-- Os servicos atuais sao locais e basicos; nao implementar autenticacao ou portas publicas antes de adicionar seguranca e contratos.
-- A compilacao e o funcionamento no Visual Studio Windows ainda precisam ser confirmados nesta maquina.
+Nomes permitem apenas letras, numeros, sublinhado ou hifen (1 a 32 caracteres). O limite inicial e 16 instancias, nas portas 7800 a 7815, por processo. START significa que o processo foi criado, **nao** que o mapa ja carregou. Ainda nao ha reserva de jogadores, identidade do mundo, heartbeats do gameplay, associacao por grupo, replicacao, persistencia ou transferencia de sessao. Nenhuma dessas funcionalidades sera considerada pronta antes da integracao real com a Unreal.
 
-## Projeto original como referencia
-- [Servidor antigo: LoginServer, Gateway, GameWorld, DataAccess e CrossServer](https://drive.google.com/drive/folders/1ijPrDOJjCa81KInbKTTZGwIhN5o1Xkzo)
-- [Cliente Unity e Lua](https://drive.google.com/drive/folders/1MNH3b4CupIHGVauCfI_1LAyOssnd3T6d)
-- [Site/API/SQL](https://drive.google.com/drive/folders/1lNZt5LVW_LCDcNGboiV5j082x1jZ7Y1n)
+## Seguranca e operacao
+- Todas as portas administrativas estao ligadas somente a 127.0.0.1. NAO exponha esse protocolo em rede publica.
+- Sem autenticacao de servico e sem controle de permissao de operador. Restrinja a maquina a processos confiaveis ate isso estar pronto.
+- Parada forcada dos mundos no Windows ainda e provisoria; nao execute mundos com dados persistentes sem implementar parada graciosa.
+- Nao copie somente o .exe Unreal: use o pacote dedicado completo, com conteudo preparado (cook) e dependencias.
+- O servidor dedicado Unreal pode exigir uma compilacao da Unreal Engine 5.8 a partir de codigo-fonte para build de servidor dedicado.
+- A compilacao desta alteracao e o funcionamento com o executavel Unreal ainda precisam ser confirmados na maquina do desenvolvedor.
+
+## Referencias originais
+- [Servidor original (Drive)](https://drive.google.com/drive/folders/1ijPrDOJjCa81KInbKTTZGwIhN5o1Xkzo): loginserver, gateway, gameworld, dataaccess, crossserver e servercommon.
+- [Cliente Unity/Lua](https://drive.google.com/drive/folders/1MNH3b4CupIHGVauCfI_1LAyOssnd3T6d).
+- [Site e banco](https://drive.google.com/drive/folders/1lNZt5LVW_LCDcNGboiV5j082x1jZ7Y1n).
 
 ## Metodo
-Trabalhar na main, com commits como checkpoints. Sem branches extras nem suites ou projetos paralelos de teste. Os executaveis de mundo e instancias ainda serao integrados a partir da Unreal Engine 5.8.
+Somente main. Um checkpoint por etapa, sem branches, sistemas paralelos de teste ou projetos temporarios no repositorio.
