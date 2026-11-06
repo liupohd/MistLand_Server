@@ -399,3 +399,14 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# MistLand backend - secrets and local configuration
+.env
+.env.*
+!.env.example
+*.local.json
+*.local.php
+*.pfx
+*.pem
+*.key
+*.p12
