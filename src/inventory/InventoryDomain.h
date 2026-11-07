@@ -13,6 +13,8 @@ namespace mistland::inventory {
 
 constexpr std::uint32_t StateSchemaVersion = 1;
 constexpr std::size_t MaxContainerSlots = 1024; // Input cap, NOT gameplay limit.
+// Real legacy otherconfig.xml: bag_sortinorder_interval=2 seconds.
+constexpr std::uint32_t LegacySortCooldownSeconds = 2;
 constexpr std::size_t MaxItemAffixes = 16;
 
 enum class Kind : std::uint8_t {
@@ -156,8 +158,12 @@ public:
                             std::uint64_t expectedRevision, std::int64_t nowUnix);
     // Atomic batch operations ported from the original Knapsack.
     // Each successful mutating call increases revision once.
+    // Trusted now/last timestamps come from the authenticated executor,
+    // not the client. Persist/update last accepted sort even for no-ops.
     static Proposal Sort(const State& state, const Catalog& catalog,
-                         Container container, std::uint64_t expectedRevision);
+                         Container container, std::uint64_t expectedRevision,
+                         std::int64_t nowUnix, std::int64_t lastSortAtUnix,
+                         std::uint32_t cooldownSeconds);
     static Proposal GrantBatch(const State& state, const Catalog& catalog,
                                const std::vector<Item>& items,
                                std::uint64_t expectedRevision,

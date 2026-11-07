@@ -59,11 +59,22 @@ bool SameEntries(const std::vector<Entry>& original,
 } // namespace
 
 Proposal Domain::Sort(const State& state, const Catalog& catalog,
-                      Container container, std::uint64_t expectedRevision) {
+                      Container container, std::uint64_t expectedRevision,
+                      std::int64_t nowUnix, std::int64_t lastSortAtUnix,
+                      std::uint32_t cooldownSeconds) {
     const Error err = Precheck(state, catalog, expectedRevision);
     if (err != Error::None) return Fail(err);
     if (container != Container::Bag && container != Container::Storage)
         return Fail(Error::InvalidSlot);
+    if (nowUnix <= 0 || lastSortAtUnix < 0 || lastSortAtUnix > nowUnix ||
+        cooldownSeconds == 0)
+        return Fail(Error::InvalidState);
+    // Both timestamps are nonnegative, and nowUnix >= lastSortAtUnix.
+    // No timestamp in a client request can override this check.
+    if (lastSortAtUnix != 0 &&
+        nowUnix - lastSortAtUnix <
+            static_cast<std::int64_t>(cooldownSeconds))
+        return Fail(Error::CooldownActive);
 
     State next = state;
     auto& slots = container == Container::Bag ? next.bag : next.storage;

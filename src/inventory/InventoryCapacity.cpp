@@ -19,6 +19,21 @@ CapacityExpansionPlan Rejected(Error error) {
     result.error = error;
     return result;
 }
+// Legacy otherconfig.xml bag_cfg thresholds are indices of the NEW slot.
+std::uint32_t LegacyCostPerSlot(Container target, std::size_t index) {
+    if (target == Container::Bag) {
+        if (index < 120) return 1;
+        if (index < 140) return 2;
+        if (index < 160) return 3;
+        if (index < 180) return 4;
+        return 5;
+    }
+    if (index < 40) return 1;
+    if (index < 60) return 2;
+    if (index < 80) return 3;
+    if (index < 100) return 4;
+    return 5;
+}
 } // namespace
 
 bool CapacityExpansionCatalog::Register(
@@ -46,6 +61,25 @@ const CapacityExpansionPolicy* CapacityExpansionCatalog::Find(
         Container target) const {
     const auto it = entries_.find(static_cast<std::uint8_t>(target));
     return it == entries_.end() ? nullptr : &it->second;
+}
+
+std::optional<CapacityExpansionPolicy>
+CapacityExpansionCatalog::LegacyReference(
+        Container target, std::size_t firstUnlockedSlots,
+        std::size_t maxUnlockedSlots) {
+    if (!Supported(target) || firstUnlockedSlots >= maxUnlockedSlots ||
+        maxUnlockedSlots > MaxContainerSlots)
+        return std::nullopt;
+    CapacityExpansionPolicy policy;
+    policy.target = target;
+    policy.firstUnlockedSlots = firstUnlockedSlots;
+    policy.materialDefinitionId = target == Container::Bag ? 26914u : 26915u;
+    policy.approved = false; // Never activate a legacy policy implicitly.
+    policy.materialCostPerSlot.reserve(maxUnlockedSlots - firstUnlockedSlots);
+    for (std::size_t slot = firstUnlockedSlots;
+         slot < maxUnlockedSlots; ++slot)
+        policy.materialCostPerSlot.push_back(LegacyCostPerSlot(target, slot));
+    return policy;
 }
 
 CapacityExpansionPlan InventoryCapacity::PrepareExpand(

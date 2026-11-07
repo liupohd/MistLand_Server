@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -23,6 +24,11 @@ class CapacityExpansionCatalog final {
 public:
     bool Register(CapacityExpansionPolicy policy, const Catalog& items);
     const CapacityExpansionPolicy* Find(Container target) const;
+    // Reference only: exact IDs/cost tiers from legacy otherconfig.xml.
+    // Explicit gameplay cap is mandatory; returned policy is unapproved.
+    static std::optional<CapacityExpansionPolicy> LegacyReference(
+        Container target, std::size_t firstUnlockedSlots,
+        std::size_t maxUnlockedSlots);
 private:
     std::unordered_map<std::uint8_t, CapacityExpansionPolicy> entries_;
 };

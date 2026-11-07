@@ -89,3 +89,6 @@ Concluída a auditoria das operações principais do Knapsack legado. Adicionada
 
 ## Inventário — INV-AUD02: capacidade da mochila e do armazém
 Novo `InventoryCapacity` na mesma `MistLandServerCommon`: expansão por índices/slots, custo aprovado de material real para cada slot, consumo integral por proposta e revisão única. Política negada por padrão, sem moeda premium, VIP ou crescimento automático inventado; nenhuma mudança em equipamentos/reencarnação ou MySQL/Unreal. Testes de regressão de capacidade adicionados ao conjunto opcional existente. [Auditoria e instruções](docs/MISTLAND_INV_AUD02_CAPACIDADE.md).
+
+## Inventario — INV-AUD03: referencias reais de expansao e organizacao
+Conferimos o XML original no Drive. `CapacityExpansionCatalog::LegacyReference` agora produz custos por indice e IDs 26914/26915 sem ativar politica; o teto de gameplay precisa ser definido explicitamente. `Domain::Sort` exige timestamp confiavel do servidor e cooldown positivo (2 segundos na referencia original). Executor autenticado, persistencia do cooldown, correio e MySQL/Unreal continuam pendentes. Veja [docs/MISTLAND_INV_AUD03_LEGACY_CAPACITY_SORT.md](docs/MISTLAND_INV_AUD03_LEGACY_CAPACITY_SORT.md).

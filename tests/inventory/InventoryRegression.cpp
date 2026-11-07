@@ -208,10 +208,26 @@ void VerifyLegacyInventoryOperations() {
     sortedState.bag[0] = MakeItem('a', 1, 12);
     sortedState.bag[3] = MakeItem('b', 1, 13);
     const Proposal sorted =
-        Domain::Sort(sortedState, catalog, Container::Bag, 42);
+        Domain::Sort(sortedState, catalog, Container::Bag, 42,
+                     100, 0, LegacySortCooldownSeconds);
     Check(sorted.Ok() && sorted.candidate.revision == 43 &&
           sorted.candidate.bag[0]->quantity == 25 &&
           !sorted.candidate.bag[1], "sort compacted and merged");
+    const Proposal tooSoon = Domain::Sort(
+        sortedState, catalog, Container::Bag, 42,
+        101, 100, LegacySortCooldownSeconds);
+    CheckError(tooSoon, Error::CooldownActive, "sort cooldown 2 seconds");
+    const Proposal boundary = Domain::Sort(
+        sortedState, catalog, Container::Bag, 42,
+        102, 100, LegacySortCooldownSeconds);
+    Check(boundary.Ok() && boundary.candidate.bag[0]->quantity == 25,
+          "sort permitted at cooldown boundary");
+    CheckError(Domain::Sort(sortedState, catalog, Container::Bag, 42,
+                            99, 100, LegacySortCooldownSeconds),
+               Error::InvalidState, "reject future last sort timestamp");
+    CheckError(Domain::Sort(sortedState, catalog, Container::Bag, 42,
+                            101, 0, 0),
+               Error::InvalidState, "reject disabled cooldown");
 
     State storage = MakeState();
     storage.bag[0] = MakeItem('a', 1, 70);
@@ -278,6 +294,32 @@ void VerifyIdsAndExpiryPurge() {
 void VerifyInventoryCapacityExpansion() {
     Catalog catalog = MakeCatalog();
     CapacityExpansionCatalog policies;
+    const auto bagLegacy = CapacityExpansionCatalog::LegacyReference(
+        Container::Bag, 118, 142);
+    Check(bagLegacy.has_value() && !bagLegacy->approved &&
+          bagLegacy->materialDefinitionId == 26914u &&
+          bagLegacy->materialCostPerSlot.size() == 24 &&
+          bagLegacy->materialCostPerSlot[0] == 1 &&
+          bagLegacy->materialCostPerSlot[2] == 2 &&
+          bagLegacy->materialCostPerSlot[22] == 3,
+          "legacy bag tier transitions 120 and 140");
+    const auto storageLegacy = CapacityExpansionCatalog::LegacyReference(
+        Container::Storage, 38, 62);
+    Check(storageLegacy.has_value() && !storageLegacy->approved &&
+          storageLegacy->materialDefinitionId == 26915u &&
+          storageLegacy->materialCostPerSlot[0] == 1 &&
+          storageLegacy->materialCostPerSlot[2] == 2 &&
+          storageLegacy->materialCostPerSlot[22] == 3,
+          "legacy storage tier transitions 40 and 60");
+    Check(!policies.Register(*bagLegacy, catalog),
+          "legacy reference not auto-approved");
+    CapacityExpansionPolicy noDefinition = *bagLegacy;
+    noDefinition.approved = true;
+    Check(!policies.Register(noDefinition, catalog),
+          "legacy material not in current catalog must be denied");
+    Check(!CapacityExpansionCatalog::LegacyReference(
+              Container::Bag, 4, MaxContainerSlots + 1).has_value(),
+          "invalid capacity cap rejected");
 
     CapacityExpansionPolicy bagPolicy;
     bagPolicy.target = Container::Bag;
