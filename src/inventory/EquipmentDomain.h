@@ -31,6 +31,24 @@ enum class EquipmentStat : std::uint32_t {
 };
 using FlatStats = std::array<std::int64_t, PrimaryEquipmentStats>;
 
+// One authoritative stat budget shared by the balance presets and the
+// EquipmentCatalog validator. Out-of-budget legacy XML can never bypass
+// the preset by registering an oversized approved definition directly.
+constexpr std::uint32_t MaxBalancedEquipmentLevel = 200;
+constexpr std::uint64_t MaxCombinedEquipmentBudgetBps = 15000;
+constexpr std::uint32_t EquipmentStatBasisPoints = 10000;
+inline constexpr FlatStats EquipmentBudgetForLevel(std::uint32_t level) {
+    return FlatStats{
+        static_cast<std::int64_t>(120 + level * 16),
+        static_cast<std::int64_t>(25 + level * 3),
+        static_cast<std::int64_t>(25 + level * 3),
+        static_cast<std::int64_t>(8 + level / 2),
+        static_cast<std::int64_t>(8 + level / 2),
+        static_cast<std::int64_t>(4 + level / 3),
+        static_cast<std::int64_t>(4 + level / 3)
+    };
+}
+
 // Original EquipmentManager::AddEquiGridStrengthen is slot-owned.
 struct StrengthenTier {
     std::uint16_t level = 0;
@@ -43,6 +61,7 @@ struct SlotStrengthenRules {
     EquipmentSlot slot = EquipmentSlot::Helmet;
     std::vector<StrengthenTier> tiers;
     bool approved = false;
+    std::uint32_t referenceLevel = 0;
 };
 struct EquipmentSetTier {
     std::uint8_t pieces = 0;
@@ -52,6 +71,7 @@ struct EquipmentSetRules {
     std::uint32_t setId = 0;
     std::vector<EquipmentSetTier> tiers;
     bool approved = false;
+    std::uint32_t referenceLevel = 0;
 };
 // Only items deliberately approved after legacy XML review may be worn.
 // No appearance ID: weapons grant attributes; skins control visuals.
@@ -61,6 +81,15 @@ struct EquipmentSetRules {
 struct EquipmentQualityTier {
     std::uint16_t rarity = 0;
     std::uint32_t baseMultiplierBps = 10000;
+};
+
+// Independent of the slot progression. Every item keeps its own +level.
+struct PieceUpgradeTier {
+    std::uint16_t level = 0;
+    std::uint32_t baseBonusBps = 0; // CUMULATIVE additive % of base stats.
+    std::uint32_t materialDefinitionId = 0;
+    std::uint32_t materialQuantity = 0;
+    std::uint64_t boundCoinCost = 0;
 };
 
 struct EquipmentDefinition {
@@ -76,6 +105,7 @@ struct EquipmentDefinition {
     bool approved = false;
     std::uint32_t setId = 0;
     std::vector<EquipmentQualityTier> qualityTiers;
+    std::vector<PieceUpgradeTier> pieceUpgradeTiers;
 };
 
 class EquipmentCatalog final {

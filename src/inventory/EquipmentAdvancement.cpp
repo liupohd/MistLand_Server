@@ -57,11 +57,24 @@ bool EquipmentCatalog::RegisterStrengthen(SlotStrengthenRules rules,
                                           const Catalog& items) {
     const auto index = static_cast<std::uint8_t>(rules.slot);
     if (!rules.approved || index >= MainEquipmentSlots ||
+        rules.referenceLevel == 0 ||
+        rules.referenceLevel > MaxBalancedEquipmentLevel ||
         rules.tiers.empty() || rules.tiers.size() > MaxStrengthenTiers)
         return false;
+    const FlatStats budget =
+        EquipmentBudgetForLevel(rules.referenceLevel);
     for (std::size_t i = 0; i < rules.tiers.size(); ++i) {
         const StrengthenTier& tier = rules.tiers[i];
         if (tier.level != i + 1 || !ValidBonus(tier.bonus)) return false;
+        unsigned nonzeroStats = 0;
+        for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat) {
+            if (tier.bonus[stat] > 0) ++nonzeroStats;
+            if (tier.bonus[stat] >
+                budget[stat] * 2000 / EquipmentStatBasisPoints)
+                return false;
+        }
+        // Each slot upgrades a chosen attribute, not every combat stat.
+        if (nonzeroStats > 1) return false;
         const bool hasMaterial = tier.materialDefinitionId != 0;
         if ((tier.materialQuantity != 0) != hasMaterial ||
             (!hasMaterial && tier.boundCoinCost == 0)) return false;
@@ -79,12 +92,20 @@ const SlotStrengthenRules* EquipmentCatalog::FindStrengthen(
 }
 bool EquipmentCatalog::RegisterSet(EquipmentSetRules rules) {
     if (!rules.approved || rules.setId == 0 ||
+        rules.referenceLevel == 0 ||
+        rules.referenceLevel > MaxBalancedEquipmentLevel ||
         rules.tiers.empty() || rules.tiers.size() > MaxSetTiers)
         return false;
+    const FlatStats budget =
+        EquipmentBudgetForLevel(rules.referenceLevel);
     std::uint8_t last = 0;
     for (const EquipmentSetTier& tier : rules.tiers) {
         if (tier.pieces <= last || tier.pieces > MainEquipmentSlots ||
             !ValidBonus(tier.bonus)) return false;
+        for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat)
+            if (tier.bonus[stat] >
+                budget[stat] * 1000 / EquipmentStatBasisPoints)
+                return false;
         last = tier.pieces;
     }
     return sets_.emplace(rules.setId, std::move(rules)).second;
@@ -117,6 +138,86 @@ bool EquipmentSalvageCatalog::Register(SalvageRules rule,
 const SalvageRules* EquipmentSalvageCatalog::Find(std::uint32_t id) const {
     const auto it = rules_.find(id);
     return it == rules_.end() ? nullptr : &it->second;
+}
+
+StrengthenPlan EquipmentAdvancement::PreparePieceUpgrade(
+        const State& inventory, const EquipmentState& equipped,
+        const Catalog& items, const EquipmentCatalog& equipment,
+        PieceUpgradeTarget target, const std::string& expectedInstanceId,
+        std::uint64_t expectedRevision, std::int64_t nowUnix,
+        std::uint64_t trustedBoundCoinBalance) {
+    const EquipmentError status = Check(
+        inventory, equipped, items, equipment, expectedRevision);
+    if (status != EquipmentError::None) return FailStrengthen(status);
+    if (nowUnix <= 0) return FailStrengthen(EquipmentError::InvalidState);
+    if (target.place != PieceLocation::Bag &&
+        target.place != PieceLocation::Worn)
+        return FailStrengthen(EquipmentError::InvalidSlot);
+    if ((target.place == PieceLocation::Bag &&
+         target.index >= inventory.unlockedBagSlots) ||
+        (target.place == PieceLocation::Worn &&
+         target.index >= MainEquipmentSlots))
+        return FailStrengthen(EquipmentError::InvalidSlot);
+
+    const std::optional<Item>& selected = target.place == PieceLocation::Bag
+        ? inventory.bag[target.index]
+        : equipped.worn[target.index];
+    if (!selected) return FailStrengthen(EquipmentError::EmptySlot);
+    if (selected->instanceId != expectedInstanceId)
+        return FailStrengthen(EquipmentError::SnapshotMismatch);
+    if (selected->expiresAtUnix > 0 &&
+        selected->expiresAtUnix <= nowUnix)
+        return FailStrengthen(EquipmentError::Expired);
+    if (!selected->equipment || !selected->equipment->identified)
+        return FailStrengthen(EquipmentError::NotIdentified);
+    const EquipmentDefinition* spec =
+        equipment.Find(selected->definitionId);
+    if (!spec || !spec->approved)
+        return FailStrengthen(EquipmentError::MissingDefinition);
+    const std::uint16_t oldLevel = selected->equipment->upgradeLevel;
+    if (oldLevel >= spec->pieceUpgradeTiers.size())
+        return FailStrengthen(EquipmentError::MaxLevelReached);
+
+    const PieceUpgradeTier& tier = spec->pieceUpgradeTiers[oldLevel];
+    if (tier.level != static_cast<std::uint32_t>(oldLevel) + 1 ||
+        tier.materialQuantity == 0 || tier.materialDefinitionId == 0)
+        return FailStrengthen(EquipmentError::InvalidAttributes);
+    if (trustedBoundCoinBalance < tier.boundCoinCost)
+        return FailStrengthen(EquipmentError::InsufficientFunds);
+    const auto amount = Domain::Count(
+        inventory, items, Container::Bag,
+        tier.materialDefinitionId, nowUnix);
+    if (!amount || *amount < tier.materialQuantity)
+        return FailStrengthen(EquipmentError::InsufficientMaterials);
+
+    // The consumed materials and the upgraded piece are one candidate.
+    const Proposal spent = Domain::ConsumeByDefinition(
+        inventory, items, tier.materialDefinitionId,
+        tier.materialQuantity, expectedRevision, nowUnix);
+    if (!spent.Ok() || !spent.changed)
+        return FailStrengthen(EquipmentError::InsufficientMaterials);
+    State nextInventory = spent.candidate;
+    EquipmentState nextEquipped = equipped;
+    std::optional<Item>& nextItem = target.place == PieceLocation::Bag
+        ? nextInventory.bag[target.index]
+        : nextEquipped.worn[target.index];
+    if (!nextItem || nextItem->instanceId != expectedInstanceId ||
+        !nextItem->equipment ||
+        nextItem->equipment->upgradeLevel != oldLevel)
+        return FailStrengthen(EquipmentError::InvalidState);
+    nextItem->equipment->upgradeLevel = tier.level;
+
+    EquipmentProposal candidate = Complete(
+        std::move(nextInventory), std::move(nextEquipped),
+        items, equipment);
+    if (!candidate.Ok()) return FailStrengthen(candidate.error);
+    StrengthenPlan plan;
+    plan.error = EquipmentError::None;
+    plan.candidate = std::move(candidate);
+    plan.boundCoinDebit = tier.boundCoinCost;
+    plan.materialDefinitionId = tier.materialDefinitionId;
+    plan.materialQuantity = tier.materialQuantity;
+    return plan;
 }
 
 StrengthenPlan EquipmentAdvancement::PrepareStrengthen(

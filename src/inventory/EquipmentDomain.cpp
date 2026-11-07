@@ -39,15 +39,27 @@ bool DefinitionValid(const EquipmentDefinition& spec,
         spec.legacyType > 110 ||
         static_cast<unsigned>(spec.legacyType - 100) !=
             static_cast<unsigned>(spec.slot) ||
-        spec.requiredLevel == 0 || spec.maxAffixes > MaxRandomEquipmentAffixes)
+        spec.requiredLevel == 0 ||
+        spec.requiredLevel > MaxBalancedEquipmentLevel ||
+        spec.maxAffixes > MaxRandomEquipmentAffixes)
         return false;
+    const FlatStats budget =
+        EquipmentBudgetForLevel(spec.requiredLevel);
+    std::uint64_t combinedBudgetBps = 0;
     for (std::size_t i = 0; i < PrimaryEquipmentStats; ++i) {
         if (spec.baseFlat[i] < 0 ||
             spec.baseFlat[i] > MaxApprovedStatPerPiece ||
+            spec.baseFlat[i] > budget[i] ||
             spec.affixCap[i] < 0 ||
-            spec.affixCap[i] > MaxApprovedStatPerPiece)
+            spec.affixCap[i] > MaxApprovedStatPerPiece ||
+            spec.affixCap[i] >
+                std::max<std::int64_t>(1, budget[i] / 6))
             return false;
+        combinedBudgetBps += static_cast<std::uint64_t>(
+            spec.baseFlat[i] * EquipmentStatBasisPoints / budget[i]);
     }
+    if (combinedBudgetBps > MaxCombinedEquipmentBudgetBps)
+        return false;
     std::unordered_set<std::uint16_t> seenQualities;
     if (spec.qualityTiers.size() > spec.maxRarity) return false;
     for (const EquipmentQualityTier& tier : spec.qualityTiers) {
@@ -56,6 +68,21 @@ bool DefinitionValid(const EquipmentDefinition& spec,
             tier.baseMultiplierBps > MaxConfiguredMultiplierBps ||
             !seenQualities.insert(tier.rarity).second)
             return false;
+    }
+    // Old items with no approved upgrade policy may remain at +0 only.
+    if (spec.pieceUpgradeTiers.size() > spec.maxUpgradeLevel ||
+        spec.pieceUpgradeTiers.size() > 100)
+        return false;
+    std::uint32_t lastBonusBps = 0;
+    for (std::size_t i = 0; i < spec.pieceUpgradeTiers.size(); ++i) {
+        const auto& tier = spec.pieceUpgradeTiers[i];
+        const Definition* material = items.Find(tier.materialDefinitionId);
+        if (tier.level != i + 1 || tier.baseBonusBps <= lastBonusBps ||
+            tier.baseBonusBps > 4000 || !material ||
+            material->kind != Kind::Material ||
+            tier.materialQuantity == 0 || tier.boundCoinCost == 0)
+            return false;
+        lastBonusBps = tier.baseBonusBps;
     }
     return true;
 }
@@ -78,6 +105,7 @@ EquipmentError CheckWornItem(const Item& item, EquipmentSlot slot,
     if (!eq.identified) return EquipmentError::NotIdentified;
     if (eq.rarity > spec->maxRarity ||
         eq.upgradeLevel > spec->maxUpgradeLevel ||
+        eq.upgradeLevel > spec->pieceUpgradeTiers.size() ||
         eq.affixes.size() > spec->maxAffixes)
         return EquipmentError::InvalidAttributes;
     if (eq.rarity != 0 &&
@@ -146,8 +174,28 @@ EquipmentStatSummary SumStats(const EquipmentState& equipment,
             }
             out.total[stat] += scaledBase;
         }
-        // Upgrade level is still metadata until its specific source rules
-        // are audited; no unapproved power multiplier is inferred.
+        // Piece upgrades add to the base percentage, not to the quality
+        // result. This avoids compounding rarity x upgrade x set power.
+        if (item.equipment->upgradeLevel > 0) {
+            const auto level = item.equipment->upgradeLevel;
+            if (level > spec->pieceUpgradeTiers.size()) {
+                out.error = EquipmentError::InvalidAttributes;
+                return out;
+            }
+            const std::uint32_t bonusBps =
+                spec->pieceUpgradeTiers[level - 1].baseBonusBps;
+            for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat) {
+                const std::int64_t bonus = spec->baseFlat[stat] *
+                    static_cast<std::int64_t>(bonusBps) /
+                    static_cast<std::int64_t>(BaseMultiplierBps);
+                if (out.total[stat] >
+                    std::numeric_limits<std::int64_t>::max() - bonus) {
+                    out.error = EquipmentError::StatOverflow;
+                    return out;
+                }
+                out.total[stat] += bonus;
+            }
+        }
         if (item.equipment->identified) {
             for (const AffixRoll& affix : item.equipment->affixes) {
                 const std::size_t index = affix.typeId - 1;

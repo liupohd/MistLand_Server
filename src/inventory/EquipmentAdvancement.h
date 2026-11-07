@@ -45,8 +45,23 @@ struct SalvagePlan {
     std::vector<Item> issuedItems;
     bool Ok() const { return error == EquipmentError::None; }
 };
+enum class PieceLocation : std::uint8_t { Bag = 1, Worn = 2 };
+struct PieceUpgradeTarget {
+    PieceLocation place = PieceLocation::Bag;
+    std::size_t index = 0;
+};
+
 class EquipmentAdvancement final {
 public:
+    // A piece upgrade is stored on the individual Item. Slot strengthening
+    // is independent and survives item replacement (PrepareStrengthen).
+    static StrengthenPlan PreparePieceUpgrade(
+        const State& inventory, const EquipmentState& equipped,
+        const Catalog& items, const EquipmentCatalog& equipment,
+        PieceUpgradeTarget target, const std::string& expectedInstanceId,
+        std::uint64_t expectedRevision, std::int64_t nowUnix,
+        std::uint64_t trustedBoundCoinBalance);
+
     static StrengthenPlan PrepareStrengthen(
         const State& inventory, const EquipmentState& equipped,
         const Catalog& items, const EquipmentCatalog& equipment,
