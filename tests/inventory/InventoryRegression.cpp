@@ -1,4 +1,5 @@
 #include "inventory/InventoryDomain.h"
+#include "inventory/InventoryCapacity.h"
 
 #include <cstdint>
 #include <iostream>
@@ -274,6 +275,125 @@ void VerifyIdsAndExpiryPurge() {
     Check(!locked.Ok() && locked.error == Error::Locked,
           "locked inventory cannot be purged");
 }
+void VerifyInventoryCapacityExpansion() {
+    Catalog catalog = MakeCatalog();
+    CapacityExpansionCatalog policies;
+
+    CapacityExpansionPolicy bagPolicy;
+    bagPolicy.target = Container::Bag;
+    bagPolicy.firstUnlockedSlots = 5;
+    bagPolicy.materialDefinitionId = 1;
+    bagPolicy.materialCostPerSlot = {2, 3, 4, 5};
+    bagPolicy.approved = true;
+    Check(policies.Register(bagPolicy, catalog),
+          "register approved bag expansion");
+    Check(!policies.Register(bagPolicy, catalog),
+          "duplicate bag policy is rejected");
+
+    CapacityExpansionPolicy storagePolicy;
+    storagePolicy.target = Container::Storage;
+    storagePolicy.firstUnlockedSlots = 4;
+    storagePolicy.materialDefinitionId = 1;
+    storagePolicy.materialCostPerSlot = {4, 5, 6};
+    storagePolicy.approved = true;
+    Check(policies.Register(storagePolicy, catalog),
+          "register approved storage expansion");
+
+    CapacityExpansionPolicy invalidPolicy = bagPolicy;
+    invalidPolicy.target = Container::Storage;
+    invalidPolicy.materialCostPerSlot = {0};
+    Check(!policies.Register(invalidPolicy, catalog),
+          "zero-price slot is never granted");
+
+    State original = MakeState();
+    original.bag[0] = MakeItem('a', 1, 20, false);
+    original.bag[1] = MakeItem('b', 1, 5, true);
+    const CapacityExpansionPlan bag =
+        InventoryCapacity::PrepareExpand(
+            original, catalog, policies, Container::Bag, 2, 42, 100);
+    Check(bag.Ok() && bag.changed &&
+          bag.beforeSlots == 5 && bag.afterSlots == 7 &&
+          bag.consumedMaterialQuantity == 5 &&
+          bag.materialDefinitionId == 1,
+          "two-slot capacity expansion uses full per-slot costs");
+    Check(bag.candidate.revision == 43 &&
+          bag.candidate.unlockedBagSlots == 7 &&
+          bag.candidate.bag.size() >= 7 &&
+          !bag.candidate.bag[5] && !bag.candidate.bag[6],
+          "new unlocked slots are empty and revision increments once");
+    Check(!bag.candidate.bag[1] &&
+          bag.candidate.bag[0]->quantity == 20,
+          "bound expansion materials consumed before unbound");
+    Check(original.bag[1]->quantity == 5 &&
+          original.unlockedBagSlots == 5,
+          "expansion never mutates the input snapshot");
+    Check(Domain::Validate(bag.candidate, catalog) == Error::None,
+          "expanded state remains valid");
+
+    const CapacityExpansionPlan next =
+        InventoryCapacity::PrepareExpand(
+            bag.candidate, catalog, policies,
+            Container::Bag, 1, 43, 100);
+    Check(next.Ok() && next.candidate.unlockedBagSlots == 8 &&
+          next.consumedMaterialQuantity == 4 &&
+          next.candidate.bag[0]->quantity == 16,
+          "second expansion pays only for next slot");
+
+    const CapacityExpansionPlan storage =
+        InventoryCapacity::PrepareExpand(
+            original, catalog, policies,
+            Container::Storage, 2, 42, 100);
+    Check(storage.Ok() && storage.candidate.unlockedStorageSlots == 6 &&
+          storage.candidate.storage.size() >= 6 &&
+          storage.candidate.unlockedBagSlots == 5 &&
+          storage.consumedMaterialQuantity == 9,
+          "storage slots also consume materials FROM bag");
+
+    const CapacityExpansionPlan tooMany =
+        InventoryCapacity::PrepareExpand(
+            original, catalog, policies, Container::Bag, 5, 42, 100);
+    Check(!tooMany.Ok() && tooMany.error == Error::NoSpace,
+          "cannot exceed configured capacity");
+
+    const CapacityExpansionPlan stale =
+        InventoryCapacity::PrepareExpand(
+            original, catalog, policies, Container::Bag, 1, 41, 100);
+    Check(!stale.Ok() && stale.error == Error::RevisionConflict,
+          "expansion rejects stale revision");
+
+    State low = original;
+    low.bag[0]->quantity = 1;
+    low.bag[1].reset();
+    const CapacityExpansionPlan insufficient =
+        InventoryCapacity::PrepareExpand(
+            low, catalog, policies, Container::Bag, 2, 42, 100);
+    Check(!insufficient.Ok() &&
+          insufficient.error == Error::InvalidAmount &&
+          low.unlockedBagSlots == 5 && low.bag[0]->quantity == 1,
+          "cannot unlock capacity without all materials");
+
+    State locked = original;
+    locked.locked = true;
+    const CapacityExpansionPlan blocked =
+        InventoryCapacity::PrepareExpand(
+            locked, catalog, policies, Container::Bag, 1, 42, 100);
+    Check(!blocked.Ok() && blocked.error == Error::Locked,
+          "locked inventory cannot expand");
+
+    const CapacityExpansionPlan empty =
+        InventoryCapacity::PrepareExpand(
+            original, catalog, policies, Container::Bag, 0, 42, 100);
+    Check(!empty.Ok() && empty.error == Error::InvalidAmount,
+          "zero new slots rejected");
+
+    CapacityExpansionCatalog emptyPolicies;
+    const CapacityExpansionPlan unauthorized =
+        InventoryCapacity::PrepareExpand(
+            original, catalog, emptyPolicies, Container::Bag, 1, 42, 100);
+    Check(!unauthorized.Ok() && unauthorized.error == Error::ActionDenied,
+          "policy-free expansion fails closed");
+}
+
 } // namespace
 
 int main() {
@@ -284,6 +404,7 @@ int main() {
         VerifyPriceAndExpiration();
         VerifyIdsAndExpiryPurge();
         VerifyLegacyInventoryOperations();
+        VerifyInventoryCapacityExpansion();
         std::cout << "MistLand inventory regression checks passed\n";
         return 0;
     } catch (const std::exception& ex) {

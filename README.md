@@ -86,3 +86,6 @@ Ciclos de 100 níveis (até 8 reencarnações e nível 900 inicialmente), com re
 
 ## Inventário — INV-AUD01
 Concluída a auditoria das operações principais do Knapsack legado. Adicionadas ao mesmo `InventoryDomain` a transferência parcial exata entre mochila/armazém (`TransferAmount`) e a limpeza interna de expirados (`PurgeExpired`) com manifesto de auditoria. Testes de regressão opcionais (desativados por padrão) cobrem os caminhos antigos e os novos. Expansão de slots, correio e integração online seguem pendentes. [Detalhes](docs/MISTLAND_INV_AUD01_ARMAZEM_E_EXPIRACAO.md).
+
+## Inventário — INV-AUD02: capacidade da mochila e do armazém
+Novo `InventoryCapacity` na mesma `MistLandServerCommon`: expansão por índices/slots, custo aprovado de material real para cada slot, consumo integral por proposta e revisão única. Política negada por padrão, sem moeda premium, VIP ou crescimento automático inventado; nenhuma mudança em equipamentos/reencarnação ou MySQL/Unreal. Testes de regressão de capacidade adicionados ao conjunto opcional existente. [Auditoria e instruções](docs/MISTLAND_INV_AUD02_CAPACIDADE.md).

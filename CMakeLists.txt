@@ -12,6 +12,7 @@ add_library(MistLandServerCommon STATIC
     src/servercommon/Net.cpp
     src/inventory/InventoryDomain.cpp
     src/inventory/InventoryBatch.cpp
+    src/inventory/InventoryCapacity.cpp
     src/inventory/ItemLifecycle.cpp
     src/inventory/ItemUsePlanner.cpp
     src/inventory/ItemRewardPlanner.cpp
