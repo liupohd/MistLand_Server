@@ -44,3 +44,6 @@ O nucleo real das operacoes de bolsa e deposito (validacao, mover, trocar, unir 
 
 ## L01B — Esquema persistente
 A migration SQL MySQL/MariaDB para catalogo, inventario, itens, equipamentos e ledger de operacoes foi preparada em sql/migrations/001_inventory_core.sql; veja docs/MISTLAND_L01_SCHEMA.md. Nao foi aplicada no banco nem ligada ao servidor, e nao contem itens ficticios.
+
+## L01C — Persistencia MySQL com transacoes
+A classe src/inventory/MySqlInventoryRepository conecta a base SQL real (MariaDB Connector/C), reconstroi estado e catalogo, aplica o mesmo InventoryDomain do L01A com transacao e idempotencia e preserva IDs de itens. Conector faltante nao ativa inventario falso; os servicos existentes continuam compilando. Detalhes: docs/MISTLAND_L01C_PERSISTENCIA.md. Ainda nao ha login de personagem, catalogo migrado ou UI ligada; nao rodamos migrations no MySQL.

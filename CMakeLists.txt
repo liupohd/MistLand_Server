@@ -38,3 +38,20 @@ else()
         target_compile_options(${service} PRIVATE -Wall -Wextra -Wpedantic)
     endforeach()
 endif()
+
+# L01C: Native database-backed inventory, never a fake in-memory backend.
+# If MariaDB Connector/C is not available, existing services keep building
+# but inventory persistence is NOT enabled.
+find_path(MISTLAND_SQL_INCLUDE_DIR NAMES mysql.h PATH_SUFFIXES mariadb mysql)
+find_library(MISTLAND_SQL_LIBRARY NAMES mariadb libmariadb mysqlclient)
+if(MISTLAND_SQL_INCLUDE_DIR AND MISTLAND_SQL_LIBRARY)
+    target_sources(MistLandServerCommon PRIVATE
+        src/inventory/MySqlInventoryRepository.cpp)
+    target_include_directories(MistLandServerCommon PRIVATE
+        ${MISTLAND_SQL_INCLUDE_DIR})
+    target_link_libraries(MistLandServerCommon PUBLIC ${MISTLAND_SQL_LIBRARY})
+    target_compile_definitions(MistLandServerCommon PUBLIC MISTLAND_WITH_MARIADB=1)
+    message(STATUS "MistLand: MariaDB/MySQL native inventory backend enabled")
+else()
+    message(STATUS "MistLand: MariaDB client missing; inventory persistence disabled")
+endif()
