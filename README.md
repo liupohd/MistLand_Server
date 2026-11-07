@@ -65,3 +65,6 @@ Equipamento comum com 11 slots, troca atomicamente com a mochila, atributos basi
 
 ## L02B — Equipamentos não identificados e afixos
 Implementado no mesmo núcleo `EquipmentRollDomain` com emissão de loot **não identificado** e identificação única por raridades/afixos ponderados, até três atributos distintos; probabilidades e valores exigem aprovação do catálogo. Zero itens fictícios, sem roladas escolhidas pelo cliente. A fase MySQL continua OFF; Unreal não foi alterada. Consulte docs/MISTLAND_L02B_IDENTIFICACAO.md.
+
+## L02C — Fortalecimento por slot, conjuntos e reciclagem
+Mesmo EquipmentDomain agora preserva fortalecimento do slot ao trocar a peça, calcula bonus planos de conjuntos aprovados e prepara upgrade com consumo de material/custo em moeda sem pagamento antecipado. EquipmentAdvancement prepara reciclagem de equipamento para materiais por raridade e tipos antigos Xuantie/Miyin (9/10). Sem regras de drop/raridade ficticias, sem MySQL ou Unreal; veja docs/MISTLAND_L02C_AVANCADO.md.

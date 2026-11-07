@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace mistland::inventory {
 
@@ -30,6 +31,28 @@ enum class EquipmentStat : std::uint32_t {
 };
 using FlatStats = std::array<std::int64_t, PrimaryEquipmentStats>;
 
+// Original EquipmentManager::AddEquiGridStrengthen is slot-owned.
+struct StrengthenTier {
+    std::uint16_t level = 0;
+    FlatStats bonus{}; // TOTAL slot bonus for this level; no stacking levels.
+    std::uint32_t materialDefinitionId = 0;
+    std::uint32_t materialQuantity = 0;
+    std::uint64_t boundCoinCost = 0;
+};
+struct SlotStrengthenRules {
+    EquipmentSlot slot = EquipmentSlot::Helmet;
+    std::vector<StrengthenTier> tiers;
+    bool approved = false;
+};
+struct EquipmentSetTier {
+    std::uint8_t pieces = 0;
+    FlatStats bonus{}; // Cumulative bonus at this threshold.
+};
+struct EquipmentSetRules {
+    std::uint32_t setId = 0;
+    std::vector<EquipmentSetTier> tiers;
+    bool approved = false;
+};
 // Only items deliberately approved after legacy XML review may be worn.
 // No appearance ID: weapons grant attributes; skins control visuals.
 struct EquipmentDefinition {
@@ -43,26 +66,36 @@ struct EquipmentDefinition {
     FlatStats baseFlat{};
     std::array<std::int32_t, PrimaryEquipmentStats> affixCap{};
     bool approved = false;
+    std::uint32_t setId = 0;
 };
 
 class EquipmentCatalog final {
 public:
     bool Register(EquipmentDefinition definition, const Catalog& itemCatalog);
     const EquipmentDefinition* Find(std::uint32_t definitionId) const;
+    bool RegisterStrengthen(SlotStrengthenRules rules, const Catalog& items);
+    bool RegisterSet(EquipmentSetRules rules);
+    const SlotStrengthenRules* FindStrengthen(EquipmentSlot slot) const;
+    const EquipmentSetRules* FindSet(std::uint32_t id) const;
 private:
     std::unordered_map<std::uint32_t, EquipmentDefinition> definitions_;
+    std::unordered_map<std::uint8_t, SlotStrengthenRules> strengthen_;
+    std::unordered_map<std::uint32_t, EquipmentSetRules> sets_;
 };
 
 // These are NOT extra inventory slots. The same Item instance moves between
 // the existing bag and the character's main equipment positions.
 struct EquipmentState {
     std::array<std::optional<Item>, MainEquipmentSlots> worn{};
+    // Persisted per character slot, not item; survives replacing equipment.
+    std::array<std::uint16_t, MainEquipmentSlots> slotStrengthen{};
 };
 enum class EquipmentError : std::uint8_t {
     None, InvalidState, MissingDefinition, InvalidSlot, EmptySlot,
     InvalidItem, DuplicateInstance, SnapshotMismatch, Locked,
     RevisionConflict, RevisionExhausted, Expired, LevelRestricted,
-    NotIdentified, AlreadyIdentified, NoSpace, InvalidAttributes, StatOverflow
+    NotIdentified, AlreadyIdentified, NoSpace, InvalidAttributes, StatOverflow,
+    MaxLevelReached, InsufficientMaterials, InsufficientFunds
 };
 struct EquipmentStatSummary {
     EquipmentError error = EquipmentError::InvalidState;

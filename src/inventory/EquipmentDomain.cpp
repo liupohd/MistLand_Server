@@ -4,6 +4,7 @@
 #include <limits>
 #include <string>
 #include <unordered_set>
+#include <unordered_map>
 #include <utility>
 
 namespace mistland::inventory {
@@ -83,8 +84,10 @@ EquipmentError CheckWornItem(const Item& item, EquipmentSlot slot,
 EquipmentStatSummary SumStats(const EquipmentState& equipment,
                               const Catalog& items,
                               const EquipmentCatalog& definitions) {
+
     EquipmentStatSummary out;
     out.error = EquipmentError::None;
+    std::unordered_map<std::uint32_t, std::size_t> setCounts;
     for (std::size_t slot = 0; slot < MainEquipmentSlots; ++slot) {
         if (!equipment.worn[slot]) continue;
         const Item& item = *equipment.worn[slot];
@@ -119,7 +122,53 @@ EquipmentStatSummary SumStats(const EquipmentState& equipment,
                 out.total[index] += affix.value;
             }
         }
+        const std::uint16_t strengthenLevel = equipment.slotStrengthen[slot];
+        if (strengthenLevel > 0) {
+            const auto* policy = definitions.FindStrengthen(
+                static_cast<EquipmentSlot>(slot));
+            if (!policy || strengthenLevel > policy->tiers.size()) {
+                out.error = EquipmentError::InvalidAttributes;
+                return out;
+            }
+            const FlatStats& bonus = policy->tiers[strengthenLevel - 1].bonus;
+            for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat) {
+                if (out.total[stat] >
+                    std::numeric_limits<std::int64_t>::max() - bonus[stat]) {
+                    out.error = EquipmentError::StatOverflow;
+                    return out;
+                }
+                out.total[stat] += bonus[stat];
+            }
+        }
+        if (spec->setId != 0) {
+            if (!definitions.FindSet(spec->setId)) {
+                out.error = EquipmentError::MissingDefinition;
+                return out;
+            }
+            ++setCounts[spec->setId];
+        }
         ++out.equippedCount;
+    }
+    // Each approved set tier represents the TOTAL bonus at that piece count:
+    // only the highest reached tier applies, never accidental double-credit.
+    for (const auto& count : setCounts) {
+        const auto* set = definitions.FindSet(count.first);
+        if (!set) {
+            out.error = EquipmentError::MissingDefinition;
+            return out;
+        }
+        const EquipmentSetTier* highest = nullptr;
+        for (const auto& tier : set->tiers)
+            if (tier.pieces <= count.second) highest = &tier;
+        if (!highest) continue;
+        for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat) {
+            if (out.total[stat] >
+                std::numeric_limits<std::int64_t>::max() - highest->bonus[stat]) {
+                out.error = EquipmentError::StatOverflow;
+                return out;
+            }
+            out.total[stat] += highest->bonus[stat];
+        }
     }
     return out;
 }
@@ -178,6 +227,15 @@ EquipmentError EquipmentDomain::Validate(
         const Catalog& items, const EquipmentCatalog& definitions) {
     if (Domain::Validate(inventory, items) != Error::None)
         return EquipmentError::InvalidState;
+
+    for (std::size_t index = 0; index < MainEquipmentSlots; ++index) {
+        const auto level = equipment.slotStrengthen[index];
+        if (level == 0) continue;
+        const auto* rule = definitions.FindStrengthen(
+            static_cast<EquipmentSlot>(index));
+        if (!rule || level > rule->tiers.size())
+            return EquipmentError::InvalidAttributes;
+    }
     std::unordered_set<std::string> seen;
     for (const auto* slots : {&inventory.bag, &inventory.storage}) {
         for (const auto& entry : *slots)
