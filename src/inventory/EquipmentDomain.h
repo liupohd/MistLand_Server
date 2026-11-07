@@ -55,6 +55,14 @@ struct EquipmentSetRules {
 };
 // Only items deliberately approved after legacy XML review may be worn.
 // No appearance ID: weapons grant attributes; skins control visuals.
+// Original Equipment::GetAttr applies the quality multiplier ONLY to
+// base attributes (legacy UpQualityConfig::attr_percent).
+// 10,000 bps = 100%. Rates require explicitly approved design values.
+struct EquipmentQualityTier {
+    std::uint16_t rarity = 0;
+    std::uint32_t baseMultiplierBps = 10000;
+};
+
 struct EquipmentDefinition {
     std::uint32_t definitionId = 0;
     EquipmentSlot slot = EquipmentSlot::Helmet;
@@ -67,6 +75,7 @@ struct EquipmentDefinition {
     std::array<std::int32_t, PrimaryEquipmentStats> affixCap{};
     bool approved = false;
     std::uint32_t setId = 0;
+    std::vector<EquipmentQualityTier> qualityTiers;
 };
 
 class EquipmentCatalog final {

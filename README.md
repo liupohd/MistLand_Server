@@ -71,3 +71,6 @@ Mesmo EquipmentDomain agora preserva fortalecimento do slot ao trocar a peça, c
 
 ## L02D — Equipamentos de presentes pelo mesmo emissor de loot
 O L01G agora aceita prêmios de equipamento **não identificados** exclusivamente quando a caixa declarar aprovação explícita e existir tabela de identificação/definição de equipamento aprovada. O L02B e as caixas usam a mesma fábrica; não há rolada na abertura. Operação inteira segue atômica e o ID da caixa é mantido no plano para auditoria futura. Consulte [docs/MISTLAND_L02D_PRESENTES_EQUIPAMENTO.md](docs/MISTLAND_L02D_PRESENTES_EQUIPAMENTO.md). Sem MySQL ou Unreal e ainda sem executor jogável.
+
+## L02E — Qualidade de equipamentos e auditoria de especiais
+O EquipmentDomain agora aplica escalonamento **aprovado por raridade** somente nos atributos-base, conforme o GetAttr original, com regra inteira em basis points e sem percentuais inventados. Perfis de sorteio não podem produzir raridade sem política de qualidade. Peças não identificadas são rejeitadas mesmo se indevidamente carregadas nos slots vestidos. GetFixSpecialAttr/GetRandomSpeicalAttr do legado pertencem a módulos especializados e não são copiados para os 11 slots comuns. [Auditoria e limites](docs/MISTLAND_L02E_QUALIDADE_ESPECIAIS.md). MySQL permanece OFF; Unreal intacta.

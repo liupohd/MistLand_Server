@@ -11,6 +11,9 @@ namespace mistland::inventory {
 namespace {
 
 constexpr std::int64_t MaxApprovedStatPerPiece = 1000000000LL;
+constexpr std::uint32_t BaseMultiplierBps = 10000;
+// Defensive limit only; actual percentages must be individually approved.
+constexpr std::uint32_t MaxConfiguredMultiplierBps = 30000;
 
 bool SlotValid(EquipmentSlot slot) {
     return static_cast<unsigned>(slot) < MainEquipmentSlots;
@@ -45,6 +48,15 @@ bool DefinitionValid(const EquipmentDefinition& spec,
             spec.affixCap[i] > MaxApprovedStatPerPiece)
             return false;
     }
+    std::unordered_set<std::uint16_t> seenQualities;
+    if (spec.qualityTiers.size() > spec.maxRarity) return false;
+    for (const EquipmentQualityTier& tier : spec.qualityTiers) {
+        if (tier.rarity == 0 || tier.rarity > spec.maxRarity ||
+            tier.baseMultiplierBps < BaseMultiplierBps ||
+            tier.baseMultiplierBps > MaxConfiguredMultiplierBps ||
+            !seenQualities.insert(tier.rarity).second)
+            return false;
+    }
     return true;
 }
 
@@ -61,12 +73,19 @@ EquipmentError CheckWornItem(const Item& item, EquipmentSlot slot,
         item.expiresAtUnix < 0 || !item.equipment)
         return EquipmentError::InvalidItem;
     const EquipmentData& eq = *item.equipment;
+    // No unidentified piece may be worn, even if a corrupt SQL row or a
+    // future caller attempts to bypass PutOn.
+    if (!eq.identified) return EquipmentError::NotIdentified;
     if (eq.rarity > spec->maxRarity ||
         eq.upgradeLevel > spec->maxUpgradeLevel ||
         eq.affixes.size() > spec->maxAffixes)
         return EquipmentError::InvalidAttributes;
-    if (!eq.identified && !eq.affixes.empty())
-        return EquipmentError::InvalidAttributes;
+    if (eq.rarity != 0 &&
+        std::none_of(spec->qualityTiers.begin(), spec->qualityTiers.end(),
+                     [&](const EquipmentQualityTier& tier) {
+                         return tier.rarity == eq.rarity;
+                     }))
+        return EquipmentError::MissingDefinition;
     std::array<bool, PrimaryEquipmentStats> seen{};
     for (const AffixRoll& affix : eq.affixes) {
         if (affix.typeId == 0 ||
@@ -99,17 +118,36 @@ EquipmentStatSummary SumStats(const EquipmentState& equipment,
         }
         const EquipmentDefinition* spec =
             definitions.Find(item.definitionId);
+        std::uint32_t multiplierBps = BaseMultiplierBps;
+        if (item.equipment->rarity != 0) {
+            const auto tier = std::find_if(
+                spec->qualityTiers.begin(), spec->qualityTiers.end(),
+                [&](const EquipmentQualityTier& t) {
+                    return t.rarity == item.equipment->rarity;
+                });
+            if (tier == spec->qualityTiers.end()) {
+                out.error = EquipmentError::MissingDefinition;
+                return out;
+            }
+            multiplierBps = tier->baseMultiplierBps;
+        }
+        // Matches legacy Equipment::GetAttr(): quality adjusts base stats
+        // only; random affixes, slot strengthening and sets are added later.
+        // baseFlat <= 1e9 and multiplier <= 30000, so multiply fits int64.
         for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat) {
+            const std::int64_t scaledBase =
+                spec->baseFlat[stat] *
+                static_cast<std::int64_t>(multiplierBps) /
+                static_cast<std::int64_t>(BaseMultiplierBps);
             if (out.total[stat] >
-                std::numeric_limits<std::int64_t>::max() -
-                    spec->baseFlat[stat]) {
+                std::numeric_limits<std::int64_t>::max() - scaledBase) {
                 out.error = EquipmentError::StatOverflow;
                 return out;
             }
-            out.total[stat] += spec->baseFlat[stat];
+            out.total[stat] += scaledBase;
         }
-        // Upgrade and rarity are retained as item metadata, but no new
-        // unapproved multiplier is invented by this calculation.
+        // Upgrade level is still metadata until its specific source rules
+        // are audited; no unapproved power multiplier is inferred.
         if (item.equipment->identified) {
             for (const AffixRoll& affix : item.equipment->affixes) {
                 const std::size_t index = affix.typeId - 1;

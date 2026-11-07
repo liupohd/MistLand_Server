@@ -26,7 +26,14 @@ bool ValidRules(const EquipmentRollRules& rules, const Catalog& items,
     std::uint64_t totalTierWeight = 0;
     std::uint8_t maxAffixCount = 0;
     for (const auto& tier : rules.rarities) {
+        // A roll cannot produce a rarity with no approved quality rule.
+        // Tier 0 is the baseline (100% base stats).
         if (tier.weight == 0 || tier.rarity > spec->maxRarity ||
+            (tier.rarity != 0 &&
+             std::none_of(spec->qualityTiers.begin(), spec->qualityTiers.end(),
+                          [&](const EquipmentQualityTier& q) {
+                              return q.rarity == tier.rarity;
+                          })) ||
             tier.affixCount > spec->maxAffixes ||
             tier.affixCount > MaxRandomEquipmentAffixes ||
             !seenTiers.insert(tier.rarity).second ||
