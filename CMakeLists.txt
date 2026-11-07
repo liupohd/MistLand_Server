@@ -16,6 +16,7 @@ add_library(MistLandServerCommon STATIC
     src/inventory/ItemUsePlanner.cpp
     src/inventory/ItemRewardPlanner.cpp
     src/inventory/EquipmentDomain.cpp
+    src/inventory/EquipmentRolls.cpp
 )
 target_include_directories(MistLandServerCommon PUBLIC src)
 
@@ -61,5 +62,5 @@ if(MISTLAND_ENABLE_INVENTORY_DB AND MISTLAND_SQL_INCLUDE_DIR AND MISTLAND_SQL_LI
     target_compile_definitions(MistLandServerCommon PUBLIC MISTLAND_WITH_MARIADB=1)
     message(STATUS "MistLand: MariaDB/MySQL native inventory backend enabled")
 else()
-    message(STATUS "MistLand: MariaDB client missing; inventory persistence disabled")
+    message(STATUS "MistLand: inventory persistence disabled until MySQL integration phase")
 endif()

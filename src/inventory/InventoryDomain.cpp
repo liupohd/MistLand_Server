@@ -82,7 +82,11 @@ bool ValidItem(const Item& item, const Catalog& catalog) {
         item.quantity > def->maxStack || item.expiresAtUnix < 0) return false;
     if (def->kind == Kind::Equipment) {
         if (!item.equipment || item.quantity != 1 ||
-            item.equipment->affixes.size() > MaxItemAffixes) return false;
+            item.equipment->affixes.size() > MaxItemAffixes ||
+            (!item.equipment->identified &&
+             (item.equipment->rarity != 0 ||
+              item.equipment->upgradeLevel != 0 ||
+              !item.equipment->affixes.empty()))) return false;
         for (const AffixRoll& affix : item.equipment->affixes)
             if (affix.typeId == 0) return false;
     } else if (item.equipment) {

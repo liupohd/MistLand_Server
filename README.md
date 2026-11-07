@@ -62,3 +62,6 @@ O mesmo ItemUsePlanner/InventoryDomain agora gera propostas conjuntas para efeit
 
 ## L02A — Equipamentos originais
 Equipamento comum com 11 slots, troca atomicamente com a mochila, atributos basicos e afixos validados no unico InventoryDomain. Codigo em src/inventory/EquipmentDomain.h/.cpp e docs/MISTLAND_L02A_EQUIPAMENTO_BASE.md. Sem classe por arma nem visual de arma; skins independentes. Identificacao, rolls e demais sistemas serao portados antes de usar MySQL ou Unreal. Ainda nao e gameplay ligado.
+
+## L02B — Equipamentos não identificados e afixos
+Implementado no mesmo núcleo `EquipmentRollDomain` com emissão de loot **não identificado** e identificação única por raridades/afixos ponderados, até três atributos distintos; probabilidades e valores exigem aprovação do catálogo. Zero itens fictícios, sem roladas escolhidas pelo cliente. A fase MySQL continua OFF; Unreal não foi alterada. Consulte docs/MISTLAND_L02B_IDENTIFICACAO.md.

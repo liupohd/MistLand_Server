@@ -62,7 +62,7 @@ enum class EquipmentError : std::uint8_t {
     None, InvalidState, MissingDefinition, InvalidSlot, EmptySlot,
     InvalidItem, DuplicateInstance, SnapshotMismatch, Locked,
     RevisionConflict, RevisionExhausted, Expired, LevelRestricted,
-    NotIdentified, NoSpace, InvalidAttributes, StatOverflow
+    NotIdentified, AlreadyIdentified, NoSpace, InvalidAttributes, StatOverflow
 };
 struct EquipmentStatSummary {
     EquipmentError error = EquipmentError::InvalidState;
