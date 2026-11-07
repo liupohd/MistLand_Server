@@ -24,6 +24,14 @@ struct Definition {
     std::uint32_t maxStack = 1;
     bool allowStorage = true;
     bool allowSplit = false;
+    // Legacy CanDiscard / CanSell / GetRecyclType rules.
+    // Fail-closed until the source XML is audited and loaded.
+    bool canDiscard = false;
+    bool canSell = false;
+    std::uint64_t sellPrice = 0;
+    bool canRecycle = false;
+    std::uint16_t recycleType = 0;
+    std::uint64_t recycleValue = 0;
 };
 
 class Catalog final {
@@ -76,7 +84,8 @@ enum class Error : std::uint8_t {
     None, SchemaMismatch, InvalidState, InvalidDefinition, InvalidItem,
     DuplicateInstance, Locked, RevisionConflict, InvalidSlot, EmptySource,
     NoSpace, InvalidAmount, NotSplittable, Expired, StorageDenied,
-    RevisionExhausted
+    RevisionExhausted,
+    ActionDenied, RequiresSubsystem, RewardOverflow, SnapshotMismatch
 };
 
 // This is a PROPOSED next state. A persistence layer must commit the

@@ -29,6 +29,10 @@ bool IsKindValid(Kind kind) {
 
 bool DefinitionValid(const Definition& def) {
     if (def.id == 0 || def.maxStack == 0 || !IsKindValid(def.kind)) return false;
+    if ((!def.canDiscard && (def.canSell || def.canRecycle)) ||
+        (!def.canSell && def.sellPrice != 0) ||
+        (!def.canRecycle && (def.recycleType != 0 || def.recycleValue != 0)))
+        return false;
     if (def.kind == Kind::Equipment) return def.maxStack == 1 && !def.allowSplit;
     return true;
 }

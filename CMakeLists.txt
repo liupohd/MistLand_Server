@@ -12,6 +12,7 @@ add_library(MistLandServerCommon STATIC
     src/servercommon/Net.cpp
     src/inventory/InventoryDomain.cpp
     src/inventory/InventoryBatch.cpp
+    src/inventory/ItemLifecycle.cpp
 )
 target_include_directories(MistLandServerCommon PUBLIC src)
 
@@ -43,9 +44,12 @@ endif()
 # L01C: Native database-backed inventory, never a fake in-memory backend.
 # If MariaDB Connector/C is not available, existing services keep building
 # but inventory persistence is NOT enabled.
-find_path(MISTLAND_SQL_INCLUDE_DIR NAMES mysql.h PATH_SUFFIXES mariadb mysql)
-find_library(MISTLAND_SQL_LIBRARY NAMES mariadb libmariadb mysqlclient)
-if(MISTLAND_SQL_INCLUDE_DIR AND MISTLAND_SQL_LIBRARY)
+option(MISTLAND_ENABLE_INVENTORY_DB "Enable inventory persistence after module port and MySQL setup" OFF)
+if(MISTLAND_ENABLE_INVENTORY_DB)
+    find_path(MISTLAND_SQL_INCLUDE_DIR NAMES mysql.h PATH_SUFFIXES mariadb mysql)
+    find_library(MISTLAND_SQL_LIBRARY NAMES mariadb libmariadb mysqlclient)
+endif()
+if(MISTLAND_ENABLE_INVENTORY_DB AND MISTLAND_SQL_INCLUDE_DIR AND MISTLAND_SQL_LIBRARY)
     target_sources(MistLandServerCommon PRIVATE
         src/inventory/MySqlInventoryRepository.cpp)
     target_include_directories(MistLandServerCommon PRIVATE

@@ -50,3 +50,6 @@ A classe src/inventory/MySqlInventoryRepository conecta a base SQL real (MariaDB
 
 ## L01D — Operacoes completas de mochila/armazem (fase de codigo)
 Operacoes atomicas de organizacao, retirada total do armazem, contagem, concessao de lotes e consumo por tipo integradas ao InventoryDomain. Nenhum pacote de teste, branch, item ficticio, SQL ou Unreal foi criado. [Detalhes e escopo pendente](docs/MISTLAND_L01D_MODULO_ITENS.md). Por decisao do projeto, concluir todo o codigo do modulo de itens antes da configuracao do MySQL e integracao Unreal. O repositorio MySQL L01C permanece sem uso ate esta etapa.
+
+## L01E — Ciclo de vida de itens (fase 1, sem MySQL/Unreal)
+Implementadas propostas atomicas de venda/reciclagem e consumo multi-slot no mesmo nucleo, com creditos de recursos separados da remocao de itens para futura transacao unica. A catalogacao nega acoes nao auditadas e bloqueia decomposicao complexa ate portar equipamentos e outros modulos. A ativacao do repo SQL L01C foi explicitamente desligada por padrao no CMake, conforme a ordem modulo completo -> MySQL -> Unreal. [Escopo e fontes](docs/MISTLAND_L01E_LIFECYCLE.md).
