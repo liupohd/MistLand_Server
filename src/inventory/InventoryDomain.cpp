@@ -211,6 +211,79 @@ Proposal Domain::Move(const State& state, const Catalog& catalog,
     return Completed(std::move(next));
 }
 
+// Partial drag/drop is distinct from Move: it cannot swap an occupied slot,
+// and either the requested quantity transfers EXACTLY or nothing changes.
+Proposal Domain::TransferAmount(
+        const State& state, const Catalog& catalog, Slot from, Slot to,
+        std::uint32_t amount, const std::string& expectedSourceInstanceId,
+        std::uint32_t expectedSourceQuantity,
+        const std::optional<std::string>& expectedDestinationInstanceId,
+        std::uint64_t expectedRevision, std::int64_t nowUnix,
+        ItemIdAllocator& ids) {
+    Error check = StateError(state, catalog, expectedRevision);
+    if (check != Error::None) return Rejected(check);
+    if (nowUnix <= 0) return Rejected(Error::InvalidState);
+    if (SameSlot(from, to)) return Rejected(Error::InvalidSlot);
+
+    State next = state;
+    Entry* src = GetSlot(next, from);
+    Entry* dst = GetSlot(next, to);
+    if (!src || !dst) return Rejected(Error::InvalidSlot);
+    if (!*src) return Rejected(Error::EmptySource);
+    if ((*src)->instanceId != expectedSourceInstanceId ||
+        (*src)->quantity != expectedSourceQuantity ||
+        expectedSourceQuantity == 0)
+        return Rejected(Error::SnapshotMismatch);
+    if (static_cast<bool>(*dst) !=
+        static_cast<bool>(expectedDestinationInstanceId))
+        return Rejected(Error::SnapshotMismatch);
+    if (*dst && (*dst)->instanceId != *expectedDestinationInstanceId)
+        return Rejected(Error::SnapshotMismatch);
+    if (IsExpired(**src, nowUnix) ||
+        (*dst && IsExpired(**dst, nowUnix)))
+        return Rejected(Error::Expired);
+    if (amount == 0 || amount >= (*src)->quantity)
+        return Rejected(Error::InvalidAmount);
+
+    const Definition* def = catalog.Find((*src)->definitionId);
+    if (!def || def->kind == Kind::Equipment ||
+        !def->allowSplit || (*src)->equipment)
+        return Rejected(Error::NotSplittable);
+    if (to.container == Container::Storage &&
+        !CanStore(**src, *def))
+        return Rejected(Error::StorageDenied);
+
+    if (*dst) {
+        // Never merge bound and unbound, priced and unpriced, or timed
+        // items. Unlike a whole-stack Move, a partial action NEVER swaps.
+        if (!CanMerge(**src, **dst, *def))
+            return Rejected(Error::NotSplittable);
+        if (amount > def->maxStack - (*dst)->quantity)
+            return Rejected(Error::NoSpace);
+        (*src)->quantity -= amount;
+        (*dst)->quantity += amount;
+    } else {
+        const std::string newId = ids.NextInstanceId();
+        if (!ValidInstanceId(newId) || ExistsInstance(state, newId))
+            return Rejected(Error::DuplicateInstance);
+        const std::uint32_t originalQuantity = (*src)->quantity;
+        const std::uint64_t splitPrice =
+            ShareOfPrice((*src)->allocatedPrice, amount, originalQuantity);
+        Item separated = **src;
+        separated.instanceId = newId;
+        separated.quantity = amount;
+        separated.allocatedPrice = splitPrice;
+        (*src)->quantity -= amount;
+        (*src)->allocatedPrice -= splitPrice;
+        *dst = std::move(separated);
+    }
+    // All invariants (including storage eligibility and unique IDs) must
+    // hold on the FINAL aggregate, not only on the input snapshot.
+    check = Validate(next, catalog);
+    if (check != Error::None) return Rejected(check);
+    return Completed(std::move(next));
+}
+
 Proposal Domain::Split(const State& state, const Catalog& catalog,
                        Slot source, std::uint32_t amount,
                        std::uint64_t expectedRevision, std::int64_t nowUnix,

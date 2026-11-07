@@ -83,3 +83,6 @@ Com liberdade de balanceamento aprovada, o servidor passou a oferecer presets pa
 
 ## L02H — Reencarnação endgame e equipamentos em marcos de 100 níveis
 Ciclos de 100 níveis (até 8 reencarnações e nível 900 inicialmente), com reencarnação condicionada à conclusão de missão, masmorra e chefe finais **do mesmo ciclo**. O nível não reseta e equipamentos/fortalecimento não são apagados. Equipamentos comuns revisados são agrupados em requisitos 1, 100, 200, 300... e `EquipmentDomain::PutOn` consulta `CharacterProgression` confiável para validar nível e reencarnação. Tudo no módulo C++ existente, com proposta/revisão única; sem IDs de campanha inventados, MySQL continua OFF, Unreal intocada. Veja [docs/MISTLAND_L02H_REENCARNACAO.md](docs/MISTLAND_L02H_REENCARNACAO.md).
+
+## Inventário — INV-AUD01
+Concluída a auditoria das operações principais do Knapsack legado. Adicionadas ao mesmo `InventoryDomain` a transferência parcial exata entre mochila/armazém (`TransferAmount`) e a limpeza interna de expirados (`PurgeExpired`) com manifesto de auditoria. Testes de regressão opcionais (desativados por padrão) cobrem os caminhos antigos e os novos. Expansão de slots, correio e integração online seguem pendentes. [Detalhes](docs/MISTLAND_INV_AUD01_ARMAZEM_E_EXPIRACAO.md).

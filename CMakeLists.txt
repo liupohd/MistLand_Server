@@ -67,3 +67,18 @@ if(MISTLAND_ENABLE_INVENTORY_DB AND MISTLAND_SQL_INCLUDE_DIR AND MISTLAND_SQL_LI
 else()
     message(STATUS "MistLand: inventory persistence disabled until MySQL integration phase")
 endif()
+
+
+# Opt-in regression suite for the CURRENT inventory domain. No fake backend,
+# extra runtime service or project branch is created by default.
+option(MISTLAND_BUILD_INVENTORY_REGRESSION_TESTS
+       "Build deterministic regression checks for bag and storage" OFF)
+if(MISTLAND_BUILD_INVENTORY_REGRESSION_TESTS)
+    enable_testing()
+    add_executable(MistLand_InventoryRegression
+        tests/inventory/InventoryRegression.cpp)
+    target_link_libraries(MistLand_InventoryRegression PRIVATE
+        MistLandServerCommon)
+    add_test(NAME MistLand_InventoryRegression
+             COMMAND MistLand_InventoryRegression)
+endif()

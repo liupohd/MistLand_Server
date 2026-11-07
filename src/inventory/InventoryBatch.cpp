@@ -208,6 +208,49 @@ Proposal Domain::TakeAllFromStorage(const State& state,
     return Complete(std::move(next), state.revision);
 }
 
+Domain::CleanupResult Domain::PurgeExpired(
+        const State& state, const Catalog& catalog,
+        std::uint64_t expectedRevision, std::int64_t nowUnix) {
+    CleanupResult result;
+    const Error err = Precheck(state, catalog, expectedRevision);
+    if (err != Error::None) {
+        result.error = err;
+        return result;
+    }
+    if (nowUnix <= 0) {
+        result.error = Error::InvalidState;
+        return result;
+    }
+    State next = state;
+    for (std::size_t i = 0; i < next.unlockedBagSlots; ++i) {
+        auto& entry = next.bag[i];
+        if (!entry || !Expired(*entry, nowUnix)) continue;
+        result.removed.push_back(ExpiredRemoval{
+            entry->instanceId, entry->definitionId,
+            entry->quantity, entry->bound,
+            entry->expiresAtUnix, entry->allocatedPrice
+        });
+        entry.reset();
+    }
+    if (result.removed.empty()) {
+        result.error = Error::None;
+        result.candidate = state;
+        result.changed = false;
+        return result;
+    }
+    const Error valid = Validate(next, catalog);
+    if (valid != Error::None) {
+        result.removed.clear();
+        result.error = valid;
+        return result;
+    }
+    ++next.revision;
+    result.error = Error::None;
+    result.changed = true;
+    result.candidate = std::move(next);
+    return result;
+}
+
 std::optional<std::uint64_t> Domain::Count(
         const State& state, const Catalog& catalog,
         Container container, std::uint32_t definitionId,

@@ -134,6 +134,19 @@ public:
                           Slot source, std::uint32_t amount,
                           std::uint64_t expectedRevision, std::int64_t nowUnix,
                           ItemIdAllocator& ids);
+    // Explicit quantity transfer from bag/storage to an exact destination.
+    // The source keeps its instance identity. When splitting into an empty
+    // slot, the new stack receives a NEW server-generated instance identity.
+    // A full-stack drag must use Move; there is no implicit partial swap.
+    // Source and destination snapshots prevent stale UI actions.
+    static Proposal TransferAmount(
+        const State& state, const Catalog& catalog, Slot from, Slot to,
+        std::uint32_t amount, const std::string& expectedSourceInstanceId,
+        std::uint32_t expectedSourceQuantity,
+        const std::optional<std::string>& expectedDestinationInstanceId,
+        std::uint64_t expectedRevision, std::int64_t nowUnix,
+        ItemIdAllocator& ids);
+
     // Server-only intents: NEVER expose directly as client requests.
     static Proposal Grant(const State& state, const Catalog& catalog,
                           const Item& issuedItem, std::uint64_t expectedRevision,
@@ -159,6 +172,29 @@ public:
     static Proposal TakeAllFromStorage(const State& state, const Catalog& catalog,
                                        std::uint64_t expectedRevision,
                                        std::int64_t nowUnix);
+    // Only the authenticated inventory owner/service may run expiry cleanup.
+    // It returns removal evidence with the candidate for a future one-shot,
+    // revision-checked persistence transaction.
+    struct ExpiredRemoval {
+        std::string instanceId;
+        std::uint32_t definitionId = 0;
+        std::uint32_t quantity = 0;
+        bool bound = false;
+        std::int64_t expiresAtUnix = 0;
+        std::uint64_t allocatedPrice = 0;
+    };
+    struct CleanupResult {
+        Error error = Error::InvalidState;
+        State candidate;
+        std::vector<ExpiredRemoval> removed;
+        bool changed = false;
+        bool Ok() const { return error == Error::None; }
+    };
+    static CleanupResult PurgeExpired(const State& state,
+                                      const Catalog& catalog,
+                                      std::uint64_t expectedRevision,
+                                      std::int64_t nowUnix);
+
     static std::optional<std::uint64_t> Count(const State& state,
                                               const Catalog& catalog,
                                               Container container,
