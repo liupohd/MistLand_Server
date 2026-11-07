@@ -1,4 +1,5 @@
 #include "inventory/ItemRewardPlanner.h"
+#include "inventory/EquipmentRolls.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -58,37 +59,67 @@ Error PlanNorex(RewardUsePlan& result, const ItemEffectIntent& effect) {
     return Error::None;
 }
 bool ValidPrize(const GiftPrize& prize, UseFamily family,
-                const Catalog& items) {
-    if (prize.definitionId == 0 || prize.quantity == 0 ||
-        !items.Find(prize.definitionId))
+                const Catalog& items, const EquipmentCatalog& equipment,
+                const EquipmentRollCatalog& rolls) {
+    if (prize.definitionId == 0 || prize.quantity == 0)
         return false;
+    const Definition* item = items.Find(prize.definitionId);
+    if (!item) return false;
     if (prize.binding != GiftBinding::InheritOrBound &&
         prize.binding != GiftBinding::ExplicitPrizeBinding)
         return false;
-    if (family == UseFamily::RandomGift)
-        return prize.weight > 0;
-    return prize.weight == 0;
+    if (family == UseFamily::RandomGift && prize.weight == 0)
+        return false;
+    if (family != UseFamily::RandomGift && prize.weight != 0)
+        return false;
+    if (item->kind == Kind::Equipment) {
+        const EquipmentDefinition* spec = equipment.Find(prize.definitionId);
+        return item->maxStack == 1 && spec && spec->approved &&
+               rolls.Find(prize.definitionId) &&
+               prize.equipmentMode == EquipmentGiftMode::IssueUnidentified;
+    }
+    return prize.equipmentMode == EquipmentGiftMode::Unapproved;
 }
 
-// Splits a reward into catalog-limited stacks, each with a fresh instance
-// identity. Equipment rewards intentionally require the L02 affix generator.
+// Equipment gift rewards and world drops use the SAME approved factory.
+// Item identity and unidentified metadata are never built by a second path.
 Error AppendPrize(RewardUsePlan& result, const GiftPrize& prize,
                   bool boxBound, const Catalog& catalog,
-                  ItemIdAllocator& ids) {
+                  const EquipmentCatalog& equipment,
+                  const EquipmentRollCatalog& rolls,
+                  ItemIdAllocator& ids, std::int64_t nowUnix) {
     const Definition* definition = catalog.Find(prize.definitionId);
     if (!definition) return Error::InvalidDefinition;
-    if (definition->kind == Kind::Equipment)
-        return Error::RequiresSubsystem;
-    std::uint32_t remainder = prize.quantity;
-    while (remainder) {
+    const bool bound = prize.binding == GiftBinding::ExplicitPrizeBinding
+        ? prize.bound : (boxBound || prize.bound);
+    if (definition->kind == Kind::Equipment) {
+        if (prize.equipmentMode != EquipmentGiftMode::IssueUnidentified ||
+            !equipment.Find(prize.definitionId) ||
+            !rolls.Find(prize.definitionId))
+            return Error::RequiresSubsystem;
+        for (std::uint32_t i = 0; i < prize.quantity; ++i) {
+            if (result.issuedItems.size() >= MaxContainerSlots)
+                return Error::NoSpace;
+            UnidentifiedEquipmentResult issued =
+                EquipmentRollDomain::MakeUnidentified(
+                    catalog, equipment, rolls, prize.definitionId,
+                    bound, 0, nowUnix, ids);
+            if (!issued.Ok()) return Error::InvalidItem;
+            result.issuedItems.push_back(std::move(issued.item));
+        }
+        return Error::None;
+    }
+    if (prize.equipmentMode != EquipmentGiftMode::Unapproved)
+        return Error::InvalidDefinition;
+    std::uint32_t remaining = prize.quantity;
+    while (remaining) {
         if (result.issuedItems.size() >= MaxContainerSlots)
             return Error::NoSpace;
         Item item;
         item.instanceId = ids.NextInstanceId();
         item.definitionId = prize.definitionId;
         item.quantity = std::min(remainder, definition->maxStack);
-        item.bound = prize.binding == GiftBinding::ExplicitPrizeBinding
-            ? prize.bound : (boxBound || prize.bound);
+        item.bound = bound;
         result.issuedItems.push_back(std::move(item));
         remainder -= result.issuedItems.back().quantity;
     }
@@ -96,9 +127,13 @@ Error AppendPrize(RewardUsePlan& result, const GiftPrize& prize,
 }
 
 Error AppendGiftPrizes(RewardUsePlan& result, const GiftDefinition& gift,
-                       const Catalog& catalog, const ItemUseAuthority& authority,
+                       const Catalog& catalog,
+                       const EquipmentCatalog& equipment,
+                       const EquipmentRollCatalog& rolls,
+                       const ItemUseAuthority& authority,
                        std::uint32_t quantity, std::uint32_t selectedIndex,
-                       bool boxBound, ItemIdAllocator& ids, TrustedRandom& random) {
+                       bool boxBound, ItemIdAllocator& ids,
+                       TrustedRandom& random, std::int64_t nowUnix) {
     if (!quantity || quantity > MaxOpeningsPerCommand)
         return Error::InvalidAmount;
     for (std::uint32_t opening = 0; opening < quantity; ++opening) {
@@ -106,7 +141,8 @@ Error AppendGiftPrizes(RewardUsePlan& result, const GiftDefinition& gift,
             for (const GiftPrize& prize : gift.prizes) {
                 if (!AllowsPrize(prize, authority)) continue;
                 const Error error =
-                    AppendPrize(result, prize, boxBound, catalog, ids);
+                    AppendPrize(result, prize, boxBound, catalog,
+                                equipment, rolls, ids, nowUnix);
                 if (error != Error::None) return error;
             }
         } else if (gift.family == UseFamily::SelectGift) {
@@ -116,7 +152,8 @@ Error AppendGiftPrizes(RewardUsePlan& result, const GiftDefinition& gift,
             if (!AllowsPrize(prize, authority))
                 return Error::EligibilityDenied;
             const Error error =
-                AppendPrize(result, prize, boxBound, catalog, ids);
+                AppendPrize(result, prize, boxBound, catalog,
+                                equipment, rolls, ids, nowUnix);
             if (error != Error::None) return error;
         } else if (gift.family == UseFamily::RandomGift) {
             // The legacy GetRandGiftItemList removes each drawn entry's
@@ -152,8 +189,8 @@ Error AppendGiftPrizes(RewardUsePlan& result, const GiftDefinition& gift,
                     return Error::InvalidState;
                 const GiftPrize& selected =
                     gift.prizes[eligible[selectedPosition]];
-                const Error error = AppendPrize(result, selected, boxBound,
-                                                catalog, ids);
+                const Error error = AppendPrize(result, selected, boxBound, catalog,
+                                                equipment, rolls, ids, nowUnix);
                 if (error != Error::None) return error;
                 remainingWeight -= selected.weight;
                 eligible.erase(eligible.begin() +
@@ -165,7 +202,9 @@ Error AppendGiftPrizes(RewardUsePlan& result, const GiftDefinition& gift,
 }
 } // namespace
 
-bool GiftCatalog::Register(GiftDefinition gift, const Catalog& items) {
+bool GiftCatalog::Register(GiftDefinition gift, const Catalog& items,
+                           const EquipmentCatalog& equipment,
+                           const EquipmentRollCatalog& rolls) {
     if (!gift.boxDefinitionId || !IsGift(gift.family) ||
         gift.prizes.empty() || gift.prizes.size() > MaxGiftPrizes)
         return false;
@@ -180,7 +219,7 @@ bool GiftCatalog::Register(GiftDefinition gift, const Catalog& items) {
     } else if (gift.drawsPerOpening != 0) return false;
     std::uint64_t weight = 0;
     for (const GiftPrize& prize : gift.prizes) {
-        if (!ValidPrize(prize, gift.family, items))
+        if (!ValidPrize(prize, gift.family, items, equipment, rolls))
             return false;
         if (prize.weight > std::numeric_limits<std::uint64_t>::max() - weight)
             return false;
@@ -195,13 +234,20 @@ const GiftDefinition* GiftCatalog::Find(std::uint32_t id) const {
 
 RewardUsePlan ItemRewardPlanner::Prepare(
     const State& inventory, const Catalog& items,
-    const GiftCatalog& gifts, const UseTrackingState& tracking,
+    const EquipmentState& equipped, const EquipmentCatalog& equipment,
+    const EquipmentRollCatalog& rolls, const GiftCatalog& gifts,
+    const UseTrackingState& tracking,
     Slot slot, const std::string& expectedInstanceId,
     std::uint32_t expectedStackQuantity, std::uint32_t requestQuantity,
     std::uint64_t expectedRevision, const CharacterUseFacts& facts,
     std::uint32_t selectionIndex, const ItemUseAuthority& authority,
     const TrustedEconomyView& economy, ItemIdAllocator& ids,
     TrustedRandom& random) {
+
+    // All slots, including worn IDs, belong to the same character aggregate.
+    if (EquipmentDomain::Validate(inventory, equipped, items, equipment) !=
+        EquipmentError::None)
+        return Deny(Error::InvalidState);
 
     // Do not consume anything until restrictions/cooldowns have been checked
     // by the same ItemUsePlanner used by all item actions.
@@ -225,6 +271,7 @@ RewardUsePlan ItemRewardPlanner::Prepare(
         const GiftDefinition* gift = gifts.Find(effect.definitionId);
         if (!gift || gift->family != effect.family)
             return Deny(Error::RequiresSubsystem);
+        result.rewardSourceGiftId = effect.definitionId;
         std::uint64_t cost = 0;
         if (!Product(gift->freePremiumCost, effect.actualQuantity, cost))
             return Deny(Error::RewardOverflow);
@@ -241,13 +288,24 @@ RewardUsePlan ItemRewardPlanner::Prepare(
 
         const bool boxBound = inventory.bag[slot.index]->bound;
         const Error prizeError = AppendGiftPrizes(
-            result, *gift, items, authority, effect.actualQuantity,
-            selectionIndex, boxBound, ids, random);
+            result, *gift, items, equipment, rolls, authority,
+            effect.actualQuantity, selectionIndex, boxBound,
+            ids, random, facts.nowUnix);
         if (prizeError != Error::None) return Deny(prizeError);
         // Reject a gift with no eligible prizes and no currency rewards.
         // Otherwise a filtered/misconfigured box could disappear for nothing.
         if (result.issuedItems.empty() && result.credits.empty())
             return Deny(Error::EligibilityDenied);
+
+        // A merged stack can consume its newly issued ID without inserting
+        // a row, so compare all grants to worn IDs BEFORE any bag merge.
+        for (const Item& issued : result.issuedItems) {
+            for (const auto& equippedItem : equipped.worn) {
+                if (equippedItem &&
+                    equippedItem->instanceId == issued.instanceId)
+                    return Deny(Error::DuplicateInstance);
+            }
+        }
 
         if (!result.issuedItems.empty()) {
             State available = result.candidateInventory;
@@ -261,6 +319,12 @@ RewardUsePlan ItemRewardPlanner::Prepare(
             result.candidateInventory = std::move(grants.candidate);
         }
     } else return Deny(Error::RequiresSubsystem);
+
+    // GrantBatch validates bag/storage, and this adds the worn IDs and
+    // slot-based equipment progression to the SAME post-grant check.
+    if (EquipmentDomain::Validate(result.candidateInventory, equipped,
+                                  items, equipment) != EquipmentError::None)
+        return Deny(Error::InvalidItem);
 
     result.changed = true;
     return result;

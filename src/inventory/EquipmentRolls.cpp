@@ -119,6 +119,45 @@ const EquipmentRollRules* EquipmentRollCatalog::Find(
     return it == rules_.end() ? nullptr : &it->second;
 }
 
+UnidentifiedEquipmentResult EquipmentRollDomain::MakeUnidentified(
+        const Catalog& items, const EquipmentCatalog& equipment,
+        const EquipmentRollCatalog& rules, std::uint32_t definitionId,
+        bool bound, std::int64_t expiresAtUnix, std::int64_t nowUnix,
+        ItemIdAllocator& idAllocator) {
+    UnidentifiedEquipmentResult result;
+    const Definition* generic = items.Find(definitionId);
+    const EquipmentDefinition* spec = equipment.Find(definitionId);
+    if (!generic || generic->kind != Kind::Equipment || !spec ||
+        !spec->approved || !rules.Find(definitionId)) {
+        result.error = EquipmentError::MissingDefinition;
+        return result;
+    }
+    if (expiresAtUnix < 0 || nowUnix <= 0 ||
+        (expiresAtUnix > 0 && expiresAtUnix <= nowUnix)) {
+        result.error = EquipmentError::Expired;
+        return result;
+    }
+    result.item.instanceId = idAllocator.NextInstanceId();
+    const std::string& instanceId = result.item.instanceId;
+    if (instanceId.size() != 32 ||
+        instanceId == std::string(32, '0') ||
+        !std::all_of(instanceId.begin(), instanceId.end(),
+            [](unsigned char c) {
+                return (c >= '0' && c <= '9') ||
+                       (c >= 'a' && c <= 'f');
+            })) {
+        result.error = EquipmentError::InvalidItem;
+        return result;
+    }
+    result.item.definitionId = definitionId;
+    result.item.quantity = 1;
+    result.item.bound = bound;
+    result.item.expiresAtUnix = expiresAtUnix;
+    result.item.equipment.emplace(); // No rarity/affixes before identification.
+    result.error = EquipmentError::None;
+    return result;
+}
+
 EquipmentProposal EquipmentRollDomain::IssueUnidentified(
         const State& bag, const EquipmentState& worn,
         const Catalog& items, const EquipmentCatalog& equipment,
@@ -128,23 +167,17 @@ EquipmentProposal EquipmentRollDomain::IssueUnidentified(
     const EquipmentError precheck = Check(bag, worn, items, equipment,
                                           expectedRevision);
     if (precheck != EquipmentError::None) return Fail(precheck);
-    if (!rules.Find(definitionId) || !equipment.Find(definitionId))
-        return Fail(EquipmentError::MissingDefinition);
-    if (expiresAtUnix < 0 || nowUnix <= 0 ||
-        (expiresAtUnix > 0 && expiresAtUnix <= nowUnix))
-        return Fail(EquipmentError::Expired);
-    Item item;
-    item.instanceId = idAllocator.NextInstanceId();
-    item.definitionId = definitionId;
-    item.quantity = 1;
-    item.bound = bound;
-    item.expiresAtUnix = expiresAtUnix;
-    item.equipment.emplace(); // rarity 0, not identified, 0 affixes
-    Proposal issued = Domain::Grant(bag, items, item,
+    UnidentifiedEquipmentResult minted = MakeUnidentified(
+        items, equipment, rules, definitionId, bound, expiresAtUnix,
+        nowUnix, idAllocator);
+    if (!minted.Ok()) return Fail(minted.error);
+    Proposal issued = Domain::Grant(bag, items, minted.item,
                                     expectedRevision, nowUnix);
     if (!issued.Ok() || !issued.changed)
         return Fail(issued.error == Error::NoSpace ? EquipmentError::NoSpace
                                                   : EquipmentError::InvalidItem);
+    // Validate both storage and equipped IDs. Domain::Grant alone does not
+    // see the worn array, but Finish/EquipmentDomain::Recalculate does.
     return Finish(std::move(issued.candidate), worn, items, equipment);
 }
 

@@ -68,3 +68,6 @@ Implementado no mesmo núcleo `EquipmentRollDomain` com emissão de loot **não 
 
 ## L02C — Fortalecimento por slot, conjuntos e reciclagem
 Mesmo EquipmentDomain agora preserva fortalecimento do slot ao trocar a peça, calcula bonus planos de conjuntos aprovados e prepara upgrade com consumo de material/custo em moeda sem pagamento antecipado. EquipmentAdvancement prepara reciclagem de equipamento para materiais por raridade e tipos antigos Xuantie/Miyin (9/10). Sem regras de drop/raridade ficticias, sem MySQL ou Unreal; veja docs/MISTLAND_L02C_AVANCADO.md.
+
+## L02D — Equipamentos de presentes pelo mesmo emissor de loot
+O L01G agora aceita prêmios de equipamento **não identificados** exclusivamente quando a caixa declarar aprovação explícita e existir tabela de identificação/definição de equipamento aprovada. O L02B e as caixas usam a mesma fábrica; não há rolada na abertura. Operação inteira segue atômica e o ID da caixa é mantido no plano para auditoria futura. Consulte [docs/MISTLAND_L02D_PRESENTES_EQUIPAMENTO.md](docs/MISTLAND_L02D_PRESENTES_EQUIPAMENTO.md). Sem MySQL ou Unreal e ainda sem executor jogável.

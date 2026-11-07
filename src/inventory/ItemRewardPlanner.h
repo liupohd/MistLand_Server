@@ -11,10 +11,20 @@
 
 namespace mistland::inventory {
 
+struct EquipmentState;
+class EquipmentCatalog;
+class EquipmentRollCatalog;
+
 // Original gift item binding: usually box-bound OR prize-bound;
 // legacy is_box=SAME_AS_CONFIG overrides box binding.
 enum class GiftBinding : std::uint8_t {
     InheritOrBound = 1, ExplicitPrizeBinding = 2
+};
+// Legacy gifts could apply fixed special attributes via GetFixSpecialAttr.
+// Until those are audited, approval must explicitly choose the new MistLand
+// unidentified-item flow. No implicit conversion of legacy special prizes.
+enum class EquipmentGiftMode : std::uint8_t {
+    Unapproved = 0, IssueUnidentified = 1
 };
 struct GiftPrize {
     std::uint32_t definitionId = 0;
@@ -23,6 +33,7 @@ struct GiftPrize {
     GiftBinding binding = GiftBinding::InheritOrBound;
     std::int32_t professionRestriction = 0;
     std::uint64_t weight = 0; // RandomGift only; selection without replacement
+    EquipmentGiftMode equipmentMode = EquipmentGiftMode::Unapproved;
 };
 struct GiftDefinition {
     std::uint32_t boxDefinitionId = 0;
@@ -39,7 +50,9 @@ struct GiftDefinition {
 // Only approved legacy definitions may be registered here.
 class GiftCatalog final {
 public:
-    bool Register(GiftDefinition gift, const Catalog& items);
+    bool Register(GiftDefinition gift, const Catalog& items,
+                  const EquipmentCatalog& equipment,
+                  const EquipmentRollCatalog& rolls);
     const GiftDefinition* Find(std::uint32_t boxDefinitionId) const;
 private:
     std::unordered_map<std::uint32_t, GiftDefinition> gifts_;
@@ -64,6 +77,7 @@ struct RewardUsePlan {
     State candidateInventory;
     UseTrackingState candidateTracking;
     ItemEffectIntent originalEffect;
+    std::uint32_t rewardSourceGiftId = 0; // Origin for a future audit ledger.
     std::vector<Item> issuedItems;
     std::vector<RewardCredit> credits;
     std::vector<ResourceDebit> debits;
@@ -78,7 +92,9 @@ public:
     // selectionIndex: only SelectGift uses it. Other families ignore it.
     static RewardUsePlan Prepare(
         const State& inventory, const Catalog& items,
-        const GiftCatalog& gifts, const UseTrackingState& tracking,
+        const EquipmentState& equipped, const EquipmentCatalog& equipment,
+        const EquipmentRollCatalog& rolls, const GiftCatalog& gifts,
+        const UseTrackingState& tracking,
         Slot slot, const std::string& expectedInstanceId,
         std::uint32_t expectedStackQuantity, std::uint32_t requestQuantity,
         std::uint64_t expectedRevision, const CharacterUseFacts& facts,
