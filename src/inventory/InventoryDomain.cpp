@@ -33,6 +33,28 @@ bool DefinitionValid(const Definition& def) {
         (!def.canSell && def.sellPrice != 0) ||
         (!def.canRecycle && (def.recycleType != 0 || def.recycleValue != 0)))
         return false;
+    const auto& use = def.use;
+    switch (use.family) {
+        case UseFamily::None:
+            if (use.legacyEffectId != 0 || use.cooldownGroup != 0 ||
+                use.cooldownSeconds != 0 || use.dailyLimit != 0 ||
+                use.allowMultiUse)
+                return false;
+            break;
+        case UseFamily::Norex:
+            if (def.kind != Kind::Consumable || use.legacyEffectId == 0)
+                return false;
+            break;
+        case UseFamily::FixedGift:
+        case UseFamily::RandomGift:
+        case UseFamily::SelectGift:
+            if (def.kind != Kind::Gift) return false;
+            break;
+        default:
+            return false;
+    }
+    if (use.cooldownSeconds != 0 && use.cooldownGroup == 0)
+        return false;
     if (def.kind == Kind::Equipment) return def.maxStack == 1 && !def.allowSplit;
     return true;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -18,6 +19,24 @@ enum class Kind : std::uint8_t {
     Consumable = 1, Material = 2, Gift = 3, Equipment = 4, Other = 5
 };
 
+// Original NorexItem::Use and gift classes. These are legacy effect keys,
+// NOT permissions to execute them without an installed server-side executor.
+enum class UseFamily : std::uint8_t {
+    None = 0, Norex = 1, FixedGift = 2, RandomGift = 3, SelectGift = 4
+};
+struct UsePolicy {
+    UseFamily family = UseFamily::None;
+    std::uint32_t legacyEffectId = 0;
+    std::uint32_t minLevel = 0;
+    std::int32_t professionRestriction = 0;
+    std::int32_t sexRestriction = 0;
+    std::uint32_t cooldownGroup = 0;
+    std::uint32_t cooldownSeconds = 0;
+    std::uint32_t dailyLimit = 0;
+    bool allowMultiUse = false;
+    std::array<std::int64_t, 5> legacyParams{};
+};
+
 struct Definition {
     std::uint32_t id = 0;
     Kind kind = Kind::Other;
@@ -32,6 +51,7 @@ struct Definition {
     bool canRecycle = false;
     std::uint16_t recycleType = 0;
     std::uint64_t recycleValue = 0;
+    UsePolicy use;
 };
 
 class Catalog final {
@@ -85,7 +105,8 @@ enum class Error : std::uint8_t {
     DuplicateInstance, Locked, RevisionConflict, InvalidSlot, EmptySource,
     NoSpace, InvalidAmount, NotSplittable, Expired, StorageDenied,
     RevisionExhausted,
-    ActionDenied, RequiresSubsystem, RewardOverflow, SnapshotMismatch
+    ActionDenied, RequiresSubsystem, RewardOverflow, SnapshotMismatch,
+    EligibilityDenied, DailyLimitReached, CooldownActive
 };
 
 // This is a PROPOSED next state. A persistence layer must commit the

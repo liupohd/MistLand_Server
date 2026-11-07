@@ -53,3 +53,6 @@ Operacoes atomicas de organizacao, retirada total do armazem, contagem, concessa
 
 ## L01E — Ciclo de vida de itens (fase 1, sem MySQL/Unreal)
 Implementadas propostas atomicas de venda/reciclagem e consumo multi-slot no mesmo nucleo, com creditos de recursos separados da remocao de itens para futura transacao unica. A catalogacao nega acoes nao auditadas e bloqueia decomposicao complexa ate portar equipamentos e outros modulos. A ativacao do repo SQL L01C foi explicitamente desligada por padrao no CMake, conforme a ordem modulo completo -> MySQL -> Unreal. [Escopo e fontes](docs/MISTLAND_L01E_LIFECYCLE.md).
+
+## L01F — Politicas de uso e catalogo original
+O unico InventoryDomain foi estendido com UsePolicy por definicao; ItemUsePlanner prepara uso com revisao, restricoes de personagem, limite diario, cooldown e executor obrigatorio (nao aplica efeitos sem transacao). A ferramenta read-only tools/audit_legacy_item_catalog.py verifica os XMLs do ItemPool e produz manifesto PENDING_DESIGN_REVIEW sem inserir itens. A fase MySQL continua desligada por padrao. Veja docs/MISTLAND_L01F_ITEMUSE.md. O modulo completo ainda nao esta concluido.
