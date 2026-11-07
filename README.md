@@ -56,3 +56,6 @@ Implementadas propostas atomicas de venda/reciclagem e consumo multi-slot no mes
 
 ## L01F — Politicas de uso e catalogo original
 O unico InventoryDomain foi estendido com UsePolicy por definicao; ItemUsePlanner prepara uso com revisao, restricoes de personagem, limite diario, cooldown e executor obrigatorio (nao aplica efeitos sem transacao). A ferramenta read-only tools/audit_legacy_item_catalog.py verifica os XMLs do ItemPool e produz manifesto PENDING_DESIGN_REVIEW sem inserir itens. A fase MySQL continua desligada por padrao. Veja docs/MISTLAND_L01F_ITEMUSE.md. O modulo completo ainda nao esta concluido.
+
+## L01G — Recompensas de consumiveis e presentes (fase codigo)
+O mesmo ItemUsePlanner/InventoryDomain agora gera propostas conjuntas para efeitos simples do NorexItem e premios DefGift/RandGift/SelectGift em src/inventory/ItemRewardPlanner.{h,cpp}. O sorteio ponderado ocorre sem reposicao por abertura; todos os premios exigem definicoes auditadas do servidor e IDs proprios. Nem premio nem custo sao aplicados antes da futura transacao unica. Equipamentos/efeitos legados especiais permanecem bloqueados ate os respectivos modulos. MySQL OFF e Unreal intacta. Detalhes: docs/MISTLAND_L01G_RECOMPENSAS.md.

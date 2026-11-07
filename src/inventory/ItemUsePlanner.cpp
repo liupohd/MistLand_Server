@@ -60,8 +60,14 @@ ItemUsePlan ItemUsePlanner::Prepare(const State& inventory,
     const Definition* def = catalog.Find(item.definitionId);
     if (!def || def->use.family == UseFamily::None)
         return Denied(Error::ActionDenied);
-    if (def->use.family != UseFamily::Norex)
-        return Denied(Error::RequiresSubsystem); // Gifts need reward transactions.
+    // Gifts are also eligible ONLY when an authoritative, audited reward
+    // executor is installed. The reward planner must commit item+economy as
+    // a single operation; no gift can be redeemed through a bare Consume.
+    if (def->use.family != UseFamily::Norex &&
+        def->use.family != UseFamily::FixedGift &&
+        def->use.family != UseFamily::RandomGift &&
+        def->use.family != UseFamily::SelectGift)
+        return Denied(Error::RequiresSubsystem);
     if (!authority.HasEffectExecutor(def->use.family, def->use.legacyEffectId))
         return Denied(Error::RequiresSubsystem);
     if (!authority.StatusAllowsUse(item.definitionId) ||

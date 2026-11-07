@@ -15,7 +15,8 @@ enum class RecycleType : std::uint16_t {
 };
 enum class ResourceType : std::uint16_t {
     BoundCoin = 1, LingJing = 2, XiuWei = 3,
-    MoJing = 4, ChuanShiFragment = 5
+    MoJing = 4, ChuanShiFragment = 5,
+    Coin = 6, PremiumBound = 7, PremiumFree = 8, Experience = 9
 };
 enum class Disposition : std::uint8_t { Sell = 1, Recycle = 2 };
 
