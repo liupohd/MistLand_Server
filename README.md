@@ -35,3 +35,6 @@ Consultar o [servidor original no Drive](https://drive.google.com/drive/folders/
 
 ## Checkpoints
 Trabalhar direto na main. Nenhuma branch, suite ou projeto paralelo de testes. C05 foi validado no Visual Studio pela captura do usuario. C06 precisa de compilacao local e de um Dedicated Server Unreal empacotado antes de validar WORLD_READY.
+
+## Rota de portabilidade do legado
+A ordem técnica para portar mecanicas reais do cliente e servidor originais esta registrada em [docs/MISTLAND_PORTE_LEGADO.md](docs/MISTLAND_PORTE_LEGADO.md). Primeiro personagens/inventario/equipamentos, depois habilidades/mundo; sem copiar pacotes inseguros ou multiplicadores P2W. Este documento e um checkpoint de auditoria, nao gameplay novo.
