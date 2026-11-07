@@ -389,7 +389,8 @@ EquipmentProposal EquipmentDomain::PutOn(
         const State& inventory, const EquipmentState& equipment,
         const Catalog& items, const EquipmentCatalog& definitions,
         std::size_t bagSlot, const std::string& expectedInstanceId,
-        std::uint64_t expectedRevision, std::uint32_t trustedCharacterLevel,
+        std::uint64_t expectedRevision,
+        const progression::CharacterProgression& trustedProgression,
         std::int64_t nowUnix) {
     const EquipmentError checked = Precheck(
         inventory, equipment, items, definitions, expectedRevision);
@@ -409,7 +410,12 @@ EquipmentProposal EquipmentDomain::PutOn(
     if (validItem != EquipmentError::None) return Rejected(validItem);
     if (!source->equipment->identified)
         return Rejected(EquipmentError::NotIdentified);
-    if (trustedCharacterLevel < spec->requiredLevel)
+    if (!progression::ProgressionDomain::Validate(trustedProgression))
+        return Rejected(EquipmentError::InvalidState);
+    if (progression::ProgressionDomain::RequiredReincarnationsForLevel(
+            spec->requiredLevel) > trustedProgression.reincarnations)
+        return Rejected(EquipmentError::ReincarnationRequired);
+    if (trustedProgression.level < spec->requiredLevel)
         return Rejected(EquipmentError::LevelRestricted);
 
     State bag = inventory;

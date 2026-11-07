@@ -1,5 +1,6 @@
 #pragma once
 #include "inventory/InventoryDomain.h"
+#include "progression/ProgressionDomain.h"
 
 #include <array>
 #include <cstddef>
@@ -34,7 +35,8 @@ using FlatStats = std::array<std::int64_t, PrimaryEquipmentStats>;
 // One authoritative stat budget shared by the balance presets and the
 // EquipmentCatalog validator. Out-of-budget legacy XML can never bypass
 // the preset by registering an oversized approved definition directly.
-constexpr std::uint32_t MaxBalancedEquipmentLevel = 200;
+constexpr std::uint32_t MaxBalancedEquipmentLevel =
+    progression::MaxProgressionLevel;
 constexpr std::uint64_t MaxCombinedEquipmentBudgetBps = 15000;
 constexpr std::uint32_t EquipmentStatBasisPoints = 10000;
 inline constexpr FlatStats EquipmentBudgetForLevel(std::uint32_t level) {
@@ -133,6 +135,7 @@ enum class EquipmentError : std::uint8_t {
     None, InvalidState, MissingDefinition, InvalidSlot, EmptySlot,
     InvalidItem, DuplicateInstance, SnapshotMismatch, Locked,
     RevisionConflict, RevisionExhausted, Expired, LevelRestricted,
+    ReincarnationRequired,
     NotIdentified, AlreadyIdentified, NoSpace, InvalidAttributes, StatOverflow,
     MaxLevelReached, InsufficientMaterials, InsufficientFunds
 };
@@ -178,7 +181,8 @@ public:
                                     std::size_t bagSlot,
                                     const std::string& expectedInstanceId,
                                     std::uint64_t expectedRevision,
-                                    std::uint32_t trustedCharacterLevel,
+                                    const progression::CharacterProgression&
+                                        trustedProgression,
                                     std::int64_t nowUnix);
     // If no bag slot is specified, use the first empty unlocked bag slot.
     static EquipmentProposal TakeOff(const State& inventory,

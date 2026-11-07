@@ -19,6 +19,7 @@ add_library(MistLandServerCommon STATIC
     src/inventory/EquipmentRolls.cpp
     src/inventory/EquipmentAdvancement.cpp
     src/inventory/EquipmentBalance.cpp
+    src/progression/ProgressionDomain.cpp
 )
 target_include_directories(MistLandServerCommon PUBLIC src)
 

@@ -44,8 +44,17 @@ std::optional<StandardEquipmentPreset> EquipmentBalance::BuildStandard(
             static_cast<std::uint32_t>(base.slot))
         return std::nullopt;
 
-    // A legacy item can have 300,000 HP or thousands of defense;
-    // never pass its raw figures directly to the MistLand combat layer.
+    // All MAIN equipment tiers are aligned to reincarnation endgame
+    // thresholds: level 1 training gear; then 100, 200, ..., 900.
+    // A reviewed legacy level 43 becomes tier-100 equipment, and 143
+    // becomes tier-200. This mapping is explicit, not a silent XML import.
+    const std::uint16_t tierLevel =
+        MilestoneRequiredLevel(base.requiredLevel);
+    if (tierLevel == 0) return std::nullopt;
+    base.requiredLevel = tierLevel;
+
+    // Old event gear can have huge stat budgets; cap each base stat and
+    // combined share before the approved definition is registered.
     const FlatStats budget = EquipmentBudgetForLevel(base.requiredLevel);
     std::uint64_t totalRelativeBps = 0;
     bool hasPrimaryStat = false;
