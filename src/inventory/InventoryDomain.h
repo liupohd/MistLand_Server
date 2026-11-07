@@ -111,5 +111,28 @@ public:
     static Proposal Consume(const State& state, const Catalog& catalog,
                             Slot source, std::uint32_t amount,
                             std::uint64_t expectedRevision, std::int64_t nowUnix);
+    // Atomic batch operations ported from the original Knapsack.
+    // Each successful mutating call increases revision once.
+    static Proposal Sort(const State& state, const Catalog& catalog,
+                         Container container, std::uint64_t expectedRevision);
+    static Proposal GrantBatch(const State& state, const Catalog& catalog,
+                               const std::vector<Item>& items,
+                               std::uint64_t expectedRevision,
+                               std::int64_t nowUnix);
+    // Server-only: consumes multiple bag stacks, bound items first.
+    static Proposal ConsumeByDefinition(const State& state, const Catalog& catalog,
+                                        std::uint32_t definitionId,
+                                        std::uint64_t amount,
+                                        std::uint64_t expectedRevision,
+                                        std::int64_t nowUnix);
+    // Requires permission to access the actual world storage.
+    static Proposal TakeAllFromStorage(const State& state, const Catalog& catalog,
+                                       std::uint64_t expectedRevision,
+                                       std::int64_t nowUnix);
+    static std::optional<std::uint64_t> Count(const State& state,
+                                              const Catalog& catalog,
+                                              Container container,
+                                              std::uint32_t definitionId,
+                                              std::int64_t nowUnix);
 };
 } // namespace mistland::inventory

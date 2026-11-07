@@ -47,3 +47,6 @@ A migration SQL MySQL/MariaDB para catalogo, inventario, itens, equipamentos e l
 
 ## L01C — Persistencia MySQL com transacoes
 A classe src/inventory/MySqlInventoryRepository conecta a base SQL real (MariaDB Connector/C), reconstroi estado e catalogo, aplica o mesmo InventoryDomain do L01A com transacao e idempotencia e preserva IDs de itens. Conector faltante nao ativa inventario falso; os servicos existentes continuam compilando. Detalhes: docs/MISTLAND_L01C_PERSISTENCIA.md. Ainda nao ha login de personagem, catalogo migrado ou UI ligada; nao rodamos migrations no MySQL.
+
+## L01D — Operacoes completas de mochila/armazem (fase de codigo)
+Operacoes atomicas de organizacao, retirada total do armazem, contagem, concessao de lotes e consumo por tipo integradas ao InventoryDomain. Nenhum pacote de teste, branch, item ficticio, SQL ou Unreal foi criado. [Detalhes e escopo pendente](docs/MISTLAND_L01D_MODULO_ITENS.md). Por decisao do projeto, concluir todo o codigo do modulo de itens antes da configuracao do MySQL e integracao Unreal. O repositorio MySQL L01C permanece sem uso ate esta etapa.

@@ -11,6 +11,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MistLand")
 add_library(MistLandServerCommon STATIC
     src/servercommon/Net.cpp
     src/inventory/InventoryDomain.cpp
+    src/inventory/InventoryBatch.cpp
 )
 target_include_directories(MistLandServerCommon PUBLIC src)
 
