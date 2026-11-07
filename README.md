@@ -1,43 +1,37 @@
-# MistLand Server — C05
+# MistLand Server — C06
 
-Backend do MistLand em C++17, baseado na separacao do servidor original, com Unreal Engine 5.8 como gameplay dedicado.
+Checkpoint C06: registro de inicializacao do GameWorld Unreal.
 
-## Modulos executaveis
-- MistLand_Launcher: gerencia a inicializacao e o encerramento dos servicos.
-- MistLand_LoginServer: porta local 42010.
-- MistLand_InstanceManager: porta local 42030, com gerenciamento de processos dedicados da Unreal.
-- MistLand_GatewayServer: porta local 42020. Agora consulta o InstanceManager diretamente.
+## Servicos
+O MistLand_Launcher inicia LoginServer (42010), InstanceManager (42030) e GatewayServer (42020), todos na interface local. O Gateway consulta o gerenciador para descobrir instancias; o gameplay sera autoritativo no Dedicated Server da Unreal Engine 5.8.
 
-## Ordem de inicializacao
-O launcher inicia LoginServer, **InstanceManager** e, por ultimo, GatewayServer. Todos os tres agora sao obrigatorios. O gateway so inicia apos confirmar PING/PONG do InstanceManager e registrar-se no LoginServer. Uma falha de qualquer servico faz o launcher encerrar o conjunto.
+## Novo ciclo de vida
+- O InstanceManager inicia processos Unreal com -port, -InstanceId e -InstanceToken.
+- Cada processo fica pendente ate o GameMode do mundo informar READY <id> <port> <token>.
+- O InstanceManager valida identidade da instancia, porta e token recebido no boot, e entao responde READY_ACK.
+- WHERE <id> retorna PORT <port> quando pendente, ou READY <port> quando o mundo reportou StartPlay.
+- O Gateway traduz isso em WORLD_PENDING <port> ou WORLD_READY <port>.
+- WORLD_HELLO <id> retorna WORLD_ACK somente quando a instancia foi marcada pronta.
 
-## Contratos internos (somente 127.0.0.1)
-O Gateway aceita comandos ASCII com uma linha terminada por LF:
-- PING -> PONG
-- INSTANCE_STATUS -> INSTANCES N (consultado diretamente no InstanceManager)
-- WORLD_LOOKUP nome -> WORLD_PENDING porta, WORLD_NOT_FOUND ou erro
-- WORLD_HELLO nome -> WORLD_ACK **somente** se o InstanceManager ja conhece o processo, ou retorna erro.
+O registro READY significa que o GameMode do mapa alcancou StartPlay; nao prova conectividade publica ou garantia de que jogadores consigam ingressar. Ainda precisamos configurar mapa jogavel, empacotamento dedicado Unreal, autenticacao, controle de acesso, transporte seguro entre servidores e handoff de personagens.
 
-WORLD_PENDING significa que existe um processo associado a uma porta, **nao** que a Unreal ja carregou mapa e aceita jogadores. WORLD_ACK apenas reconhece a existencia do processo; nao valida identidade nem confirma disponibilidade para entrar no mundo.
-
-O InstanceManager continua oferecendo PING, STATUS, START nome, WHERE nome e STOP nome no loopback. Ate 16 processos de mundo, com portas de 7800 a 7815. O primeiro mundo pode iniciar automaticamente quando o binario dedicado da Unreal estiver empacotado.
-
-## Compilacao
-Abra C:\MistLand\MistLand_Server no Visual Studio 2022 como pasta CMake e compile o projeto completo, ou use Developer Command Prompt x64:
+## Compilar e iniciar no Visual Studio 2022
+Use Fetch origin / Pull origin no GitHub Desktop. No Developer Command Prompt x64:
 
     cmake -S . -B build -G "Visual Studio 17 2022" -A x64
     cmake --build build --config Debug
     build\MistLand\Debug\MistLand_Launcher.exe
 
-Compile **todos os executaveis**, nao apenas o launcher, para evitar binarios antigos com ordem de inicializacao diferente. Os logs esperados incluem "InstanceManager ouvindo 127.0.0.1:42030" e "Gateway conectado ao InstanceManager". Sem um servidor Unreal empacotado, INSTANCES 0 e "World Unreal ainda nao instalado" sao esperados.
+Compile todos os alvos, nao apenas o launcher.
 
-## Limitacoes
-- A comunicacao entre Gateway e InstanceManager existe no codigo, mas ainda precisa ser validada no Visual Studio apos o pull.
-- Ainda nao ha um mundo Unreal efetivamente rodando, registro seguro de instancia, mapa pronto, transferencia de jogador, sessoes autenticadas ou roteamento externo para PC/mobile.
-- Comandos de administracao ainda dependem apenas do isolamento em loopback. Nao exponha as portas ao publico; antes de producao sera necessario autenticacao entre servicos, permissao, limites e protocolo endurecido.
-- Nao adicionar projetos paralelos de testes. Validar diretamente na maquina de desenvolvimento e fazer commits como checkpoints na main.
+## GameWorld da Unreal
+O GameMode nativo no repositorio MistLand_Client e usado somente pelo servidor dedicado. O InstanceManager procura MistLand_ClientServer.exe na pasta do launcher ou o caminho absoluto em MISTLAND_UNREAL_SERVER_EXE. Para build/cook de Dedicated Server com Unreal 5.8, siga o processo com engine compilada de fonte e pacote com conteudo necessario.
 
-## Fontes originais
-- [Servidor original](https://drive.google.com/drive/folders/1ijPrDOJjCa81KInbKTTZGwIhN5o1Xkzo)
-- [Cliente original](https://drive.google.com/drive/folders/1MNH3b4CupIHGVauCfI_1LAyOssnd3T6d)
-- [Site e SQL originais](https://drive.google.com/drive/folders/1lNZt5LVW_LCDcNGboiV5j082x1jZ7Y1n)
+## Seguranca
+Esta comunicacao e somente para uma maquina de desenvolvimento em loopback, e **nao esta pronta para hospedagem publica**. O token de inicializacao passado em argumentos de processo ajuda a correlacionar uma instancia, mas nao fornece autenticacao robusta entre hosts nem protege contra processos locais maliciosos. A seguranca final exigira um canal autenticado, autorizacao, segredos protegidos e supervisao real de processos.
+
+## Fonte original
+Consultar o [servidor original no Drive](https://drive.google.com/drive/folders/1ijPrDOJjCa81KInbKTTZGwIhN5o1Xkzo). O CrossServer antigo nao esta sendo portado: suas responsabilidades relevantes serao substituidas pelo InstanceManager.
+
+## Checkpoints
+Trabalhar direto na main. Nenhuma branch, suite ou projeto paralelo de testes. C05 foi validado no Visual Studio pela captura do usuario. C06 precisa de compilacao local e de um Dedicated Server Unreal empacotado antes de validar WORLD_READY.

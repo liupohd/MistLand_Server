@@ -35,7 +35,10 @@ std::string LookupWorld(const std::string& id) {
         return "ERR_INSTANCE_MANAGER_OFFLINE";
     }
 
-    // WHERE reports a live process, NOT map readiness.
+    // Only the dedicated Unreal server can mark its map as ready.
+    if (reply.rfind("READY ", 0) == 0) {
+        return "WORLD_READY " + reply.substr(6);
+    }
     if (reply.rfind("PORT ", 0) == 0) {
         return "WORLD_PENDING " + reply.substr(5);
     }
@@ -114,9 +117,8 @@ int main() {
             } else if (command.rfind("WORLD_HELLO ", 0) == 0) {
                 const std::string worldId = command.substr(12);
                 const std::string lookup = LookupWorld(worldId);
-                // Handshake is local-only. Acknowledge process registration,
-                // not authentication of the world or readiness for players.
-                if (lookup.rfind("WORLD_PENDING ", 0) == 0) {
+                // Local-only legacy handshake; not a public authentication API.
+                if (lookup.rfind("WORLD_READY ", 0) == 0) {
                     reply = "WORLD_ACK";
                     std::cout << "World process recognized: " << worldId << '\n';
                 } else {

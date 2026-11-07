@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -43,6 +44,8 @@ void OnSignal(int) { stopRequested = 1; }
 struct Instance {
     std::string id;
     std::uint16_t port = 0;
+    bool ready = false;
+    std::string token;
 #ifdef _WIN32
     HANDLE handle = nullptr;
 #else
@@ -86,6 +89,21 @@ fs::path WorldExecutable(const fs::path& directory) {
     }
     return directory / "MistLand_ClientServer";
 #endif
+}
+
+std::string NewLaunchToken() {
+    // Development handshake nonce. For public deployments use authenticated
+    // internal RPC with operating-system-backed secrets and TLS.
+    std::random_device entropy;
+    constexpr char Digits[] = "0123456789abcdef";
+    std::string token;
+    token.reserve(32);
+    for (int i = 0; i < 16; ++i) {
+        const unsigned int value = entropy() & 0xffu;
+        token.push_back(Digits[(value >> 4) & 0xfu]);
+        token.push_back(Digits[value & 0xfu]);
+    }
+    return token;
 }
 
 bool ValidId(const std::string& id) {
@@ -154,14 +172,16 @@ void StopInstance(Instance& instance) {
 }
 
 bool LaunchInstance(const fs::path& executable, const std::string& id,
-                    std::uint16_t port, Instance& instance) {
+                    std::uint16_t port, const std::string& token,
+                    Instance& instance) {
     const fs::path directory = executable.parent_path();
     if (directory.empty()) return false;
 #ifdef _WIN32
     const std::wstring image = executable.wstring();
     std::wstring command = L"\"" + image + L"\" -port=" +
                            std::to_wstring(port) +
-                           L" -InstanceId=" + std::wstring(id.begin(), id.end());
+                           L" -InstanceId=" + std::wstring(id.begin(), id.end()) +
+                           L" -InstanceToken=" + std::wstring(token.begin(), token.end());
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -179,18 +199,22 @@ bool LaunchInstance(const fs::path& executable, const std::string& id,
     const std::string image = executable.string();
     const std::string argument = "-port=" + std::to_string(port);
     const std::string instanceArgument = "-InstanceId=" + id;
+    const std::string tokenArgument = "-InstanceToken=" + token;
     const pid_t pid = fork();
     if (pid < 0) return false;
     if (pid == 0) {
         if (chdir(directory.c_str()) != 0) _exit(127);
         execl(image.c_str(), image.c_str(), argument.c_str(),
-              instanceArgument.c_str(), static_cast<char*>(nullptr));
+              instanceArgument.c_str(), tokenArgument.c_str(),
+              static_cast<char*>(nullptr));
         _exit(127);
     }
     instance.pid = pid;
 #endif
     instance.id = id;
     instance.port = port;
+    instance.ready = false;
+    instance.token = token;
     return true;
 }
 
@@ -224,13 +248,44 @@ std::string HandleCommand(const std::string& command,
     if (command == "PING") return "PONG";
     if (command == "STATUS") return "INSTANCES " + std::to_string(instances.size());
 
+    if (command.rfind("READY ", 0) == 0) {
+        // READY <instanceId> <port> <bootToken> from Unreal's server-only GameMode.
+        const std::size_t first = command.find(' ', 6);
+        const std::size_t second = first == std::string::npos
+            ? std::string::npos : command.find(' ', first + 1);
+        if (first == std::string::npos || second == std::string::npos) {
+            return "ERR_READY_FORMAT";
+        }
+        const std::string id = command.substr(6, first - 6);
+        const std::string portText =
+            command.substr(first + 1, second - first - 1);
+        const std::string token = command.substr(second + 1);
+        if (!ValidId(id) || portText.empty() || portText.size() > 5 ||
+            !std::all_of(portText.begin(), portText.end(), [](unsigned char ch) {
+                return ch >= '0' && ch <= '9';
+            })) {
+            return "ERR_READY_FORMAT";
+        }
+        const auto it = std::find_if(instances.begin(), instances.end(),
+            [&id](const Instance& instance) { return instance.id == id; });
+        if (it == instances.end()) return "ERR_NOT_FOUND";
+        if (std::to_string(it->port) != portText || it->token != token) {
+            return "ERR_READY_DENIED";
+        }
+        if (!IsRunning(*it)) return "ERR_NOT_RUNNING";
+        it->ready = true;
+        std::cout << "World pronto: " << it->id << " porta " << it->port << '\n';
+        return "READY_ACK";
+    }
+
     if (command.rfind("WHERE ", 0) == 0) {
         const std::string id = command.substr(6);
         if (!ValidId(id)) return "ERR_INVALID_ID";
         const auto it = std::find_if(instances.begin(), instances.end(),
             [&id](const Instance& instance) { return instance.id == id; });
         if (it == instances.end()) return "ERR_NOT_FOUND";
-        return "PORT " + std::to_string(it->port);
+        return std::string(it->ready ? "READY " : "PORT ") +
+               std::to_string(it->port);
     }
 
     if (command.rfind("START ", 0) == 0) {
@@ -246,7 +301,8 @@ std::string HandleCommand(const std::string& command,
 
         // Avoid claiming that a successful CreateProcess means the map has loaded.
         Instance instance{};
-        if (!LaunchInstance(executable, id, port, instance))
+        const std::string token = NewLaunchToken();
+        if (!LaunchInstance(executable, id, port, token, instance))
             return "ERR_START_FAILED";
         instances.push_back(instance);
         std::cout << "World iniciado: " << id << " porta " << port << '\n';
