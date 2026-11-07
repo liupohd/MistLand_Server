@@ -266,8 +266,16 @@ void SaveState(MYSQL* db, std::uint64_t roleId,
     };
     write(next.bag, 1);
     write(next.storage, 2);
+    // Capacity and unlocked counts belong to the SAME atomic inventory
+    // aggregate. Persist them with the revision so expansion survives reload.
+    // Updating revision alone would silently revert unlocked slots on login.
     Sql(db, "UPDATE mistland_inventory_owner SET revision=" +
-        std::to_string(next.revision) + " WHERE role_id=" + role +
+        std::to_string(next.revision) + ",bag_capacity=" +
+        std::to_string(next.bag.size()) + ",bag_unlocked=" +
+        std::to_string(next.unlockedBagSlots) + ",storage_capacity=" +
+        std::to_string(next.storage.size()) + ",storage_unlocked=" +
+        std::to_string(next.unlockedStorageSlots) + ",is_locked=" +
+        std::to_string(next.locked ? 1 : 0) + " WHERE role_id=" + role +
         " AND revision=" + std::to_string(before.revision));
     if (mysql_affected_rows(db) != 1)
         throw std::runtime_error("Inventory revision changed during save");
@@ -365,7 +373,20 @@ InventoryResult MySqlInventoryRepository::Read(std::uint64_t roleId) {
         return Failure(PersistenceStatus::DatabaseError, e.what());
     }
 }
-InventoryResult MySqlInventoryRepository::Apply(
+InventoryResult MySqlInventoryRepository::ApplyPlayerIntent(
+        std::uint64_t authenticatedRoleId, const InventoryCommand& command) {
+    if (!IsPlayerInventoryIntent(command.kind))
+        return Failure(PersistenceStatus::Rejected,
+                       "Operation is not a player inventory intent");
+    return ApplyInternal(authenticatedRoleId, command);
+}
+
+InventoryResult MySqlInventoryRepository::ApplyTrustedMutation(
+        std::uint64_t trustedRoleId, const InventoryCommand& command) {
+    return ApplyInternal(trustedRoleId, command);
+}
+
+InventoryResult MySqlInventoryRepository::ApplyInternal(
         std::uint64_t roleId, const InventoryCommand& command) {
     if (!roleId || !HexId(command.operationId) ||
         (command.kind != InventoryOperationKind::Move &&

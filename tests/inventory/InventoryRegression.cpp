@@ -1,5 +1,6 @@
 #include "inventory/InventoryDomain.h"
 #include "inventory/InventoryCapacity.h"
+#include "inventory/MySqlInventoryRepository.h"
 
 #include <cstdint>
 #include <iostream>
@@ -291,6 +292,58 @@ void VerifyIdsAndExpiryPurge() {
     Check(!locked.Ok() && locked.error == Error::Locked,
           "locked inventory cannot be purged");
 }
+void VerifyRewardDeliveryAndPlayerIntent() {
+    // No player route should ever reach a minting or bare-consumption call.
+    Check(IsPlayerInventoryIntent(InventoryOperationKind::Move) &&
+          IsPlayerInventoryIntent(InventoryOperationKind::Split) &&
+          !IsPlayerInventoryIntent(InventoryOperationKind::Grant) &&
+          !IsPlayerInventoryIntent(InventoryOperationKind::Consume),
+          "client actions cannot mint or consume without gameplay executor");
+
+    Catalog catalog = MakeCatalog();
+    State original = MakeState();
+    // The first reward merges into an existing non-full stack, but the
+    // second must fail because every slot is occupied. No partial grant.
+    original.bag[0] = MakeItem('a', 1, 90);
+    original.bag[1] = MakeItem('b', 1, 100);
+    original.bag[2] = MakeItem('c', 1, 100);
+    original.bag[3] = MakeItem('d', 1, 100);
+    original.bag[4] = MakeItem('e', 1, 100);
+    const std::vector<Item> rewards{
+        MakeItem('f', 1, 10), MakeItem('9', 1, 3)
+    };
+    const Proposal full = Domain::GrantBatch(
+        original, catalog, rewards, 42, 100);
+    CheckError(full, Error::NoSpace,
+               "full bag does not partially grant rewards");
+    Check(original.revision == 42 &&
+          original.bag[0]->quantity == 90 &&
+          original.bag[4]->quantity == 100,
+          "rejected reward batch preserves original inventory");
+
+    // One free slot is still insufficient if a second distinct reward is
+    // ineligible for merge. No automatic mail without a real mailbox.
+    State oneFree = original;
+    oneFree.bag[4].reset();
+    const Proposal insufficient = Domain::GrantBatch(
+        oneFree, catalog,
+        {MakeItem('f', 1, 10), MakeItem('9', 2, 1), MakeItem('8', 2, 1)},
+        42, 100);
+    CheckError(insufficient, Error::NoSpace,
+               "mixed reward batch is all-or-nothing");
+    Check(oneFree.revision == 42 && !oneFree.bag[4] &&
+          oneFree.bag[0]->quantity == 90,
+          "no inventory mutation on reward overflow");
+
+    // A repeated ID inside one reward list is never minted twice.
+    const Proposal duplicates = Domain::GrantBatch(
+        oneFree, catalog,
+        {MakeItem('f', 1, 5), MakeItem('f', 2, 1)},
+        42, 100);
+    CheckError(duplicates, Error::DuplicateInstance,
+               "batch cannot reissue the same instance ID");
+}
+
 void VerifyInventoryCapacityExpansion() {
     Catalog catalog = MakeCatalog();
     CapacityExpansionCatalog policies;
@@ -447,6 +500,7 @@ int main() {
         VerifyIdsAndExpiryPurge();
         VerifyLegacyInventoryOperations();
         VerifyInventoryCapacityExpansion();
+        VerifyRewardDeliveryAndPlayerIntent();
         std::cout << "MistLand inventory regression checks passed\n";
         return 0;
     } catch (const std::exception& ex) {

@@ -12,6 +12,14 @@ struct MySqlConnectionSettings {
 enum class InventoryOperationKind : std::uint16_t {
     Move = 1, Split = 2, Grant = 3, Consume = 4
 };
+// Only Move and Split are eligible for the eventual player RPC path.
+// In particular, a client must never call bare Consume (bypasses item use
+// effects) or Grant (mints an item). Role/session validation is still required
+// by the future network executor; this classification does not authenticate.
+constexpr bool IsPlayerInventoryIntent(InventoryOperationKind kind) {
+    return kind == InventoryOperationKind::Move ||
+           kind == InventoryOperationKind::Split;
+}
 struct InventoryCommand {
     InventoryOperationKind kind = InventoryOperationKind::Move;
     std::string operationId; // 32-character lowercase hexadecimal
@@ -44,9 +52,18 @@ public:
     bool Open(const MySqlConnectionSettings&, std::string& error);
     void Close();
     InventoryResult Read(std::uint64_t trustedRoleId);
-    InventoryResult Apply(std::uint64_t trustedRoleId,
-                          const InventoryCommand& command);
+    // The trusted caller MUST resolve role ID from an authenticated
+    // character session and, for storage, verify NPC/scene permission.
+    // This path refuses grant/consume regardless of packet contents.
+    InventoryResult ApplyPlayerIntent(std::uint64_t authenticatedRoleId,
+                                      const InventoryCommand& command);
+    // Backend-only: quest, loot, gifts, economy/item-use settlement.
+    // Never publish this entry point to a client network handler.
+    InventoryResult ApplyTrustedMutation(std::uint64_t trustedRoleId,
+                                         const InventoryCommand& command);
 private:
+    InventoryResult ApplyInternal(std::uint64_t trustedRoleId,
+                                  const InventoryCommand& command);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

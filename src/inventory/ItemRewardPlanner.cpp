@@ -118,10 +118,10 @@ Error AppendPrize(RewardUsePlan& result, const GiftPrize& prize,
         Item item;
         item.instanceId = ids.NextInstanceId();
         item.definitionId = prize.definitionId;
-        item.quantity = std::min(remainder, definition->maxStack);
+        item.quantity = std::min(remaining, definition->maxStack);
         item.bound = bound;
         result.issuedItems.push_back(std::move(item));
-        remainder -= result.issuedItems.back().quantity;
+        remaining -= result.issuedItems.back().quantity;
     }
     return Error::None;
 }
