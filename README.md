@@ -41,3 +41,6 @@ A ordem técnica para portar mecanicas reais do cliente e servidor originais est
 
 ## L01A — Inventario e armazem autoritativos
 O nucleo real das operacoes de bolsa e deposito (validacao, mover, trocar, unir pilhas, dividir, consumir e registrar itens emitidos pelo servidor) agora compila dentro de MistLandServerCommon. Consulte [docs/MISTLAND_L01_INVENTORY_CORE.md](docs/MISTLAND_L01_INVENTORY_CORE.md). Ainda nao ha catalogo, banco ou cliente integrados: nao existe inventario jogavel ate o L01B e a persistencia real.
+
+## L01B — Esquema persistente
+A migration SQL MySQL/MariaDB para catalogo, inventario, itens, equipamentos e ledger de operacoes foi preparada em sql/migrations/001_inventory_core.sql; veja docs/MISTLAND_L01_SCHEMA.md. Nao foi aplicada no banco nem ligada ao servidor, e nao contem itens ficticios.
