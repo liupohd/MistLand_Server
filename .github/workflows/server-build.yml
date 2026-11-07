@@ -1,0 +1,24 @@
+name: MistLand Server C++ Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server-build:
+    name: C++17 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure existing server (without MySQL)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMISTLAND_ENABLE_INVENTORY_DB=OFF
+      - name: Compile all existing CMake targets
+        run: cmake --build build --config Release --parallel 2

@@ -1,5 +1,5 @@
 #pragma once
-#include "inventory/InventoryDomain.h"
+#include "inventory/EquipmentDomain.h"
 
 #include <cstdint>
 #include <string>
@@ -61,9 +61,13 @@ struct ConsumeSlotLine {
 class ItemLifecycle final {
 public:
     // Adapted from original Knapsack::CheckCanDiscard/DiscardSell/
-    // DiscardRecycle*. No wallet, network or database mutation.
+    // DiscardRecycle*. Common equipment SELL uses the audited BASE price.
+    // Equipment RECYCLE stays exclusive to EquipmentAdvancement;
+    // never implement it with generic currency rewards.
+    // No wallet, network or database mutation.
     static DispositionPlan PrepareDisposition(
-        const State& state, const Catalog& catalog,
+        const State& state, const EquipmentState& equipped,
+        const Catalog& catalog, const EquipmentCatalog& equipment,
         const std::vector<DispositionLine>& lines,
         std::uint64_t expectedRevision, std::int64_t nowUnix);
 
@@ -71,7 +75,8 @@ public:
     // either every subtraction succeeds or nothing changes.
     // Equipment removal must be handled by the equipment module.
     static Proposal ConsumeSlots(
-        const State& state, const Catalog& catalog,
+        const State& state, const EquipmentState& equipped,
+        const Catalog& catalog, const EquipmentCatalog& equipment,
         const std::vector<ConsumeSlotLine>& lines,
         std::uint64_t expectedRevision, std::int64_t nowUnix);
 };

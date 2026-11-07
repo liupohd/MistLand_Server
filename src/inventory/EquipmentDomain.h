@@ -126,6 +126,11 @@ struct EquipmentProposal {
 
 class EquipmentDomain final {
 public:
+    // Validate a common equipment item held in bag/storage, including
+    // unidentified ones. Worn equipment additionally requires identification.
+    static EquipmentError ValidateLooseItem(const Item& item,
+                                            const Catalog& items,
+                                            const EquipmentCatalog& definitions);
     static EquipmentError Validate(const State& inventory,
                                    const EquipmentState& equipment,
                                    const Catalog& items,

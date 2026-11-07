@@ -51,8 +51,15 @@ Error RewardFor(const Item& item, const Definition& def,
                 RewardCredit& out) {
     out.amount = 0;
     if (!def.canDiscard) return Error::ActionDenied;
-    // Equipment pricing, sockets and salvage depend on equipment metadata.
-    if (item.equipment) return Error::RequiresSubsystem;
+    // The legacy Knapsack::DiscardSell calls GetSellPrice(nullptr), so
+    // selling common equipment uses the approved BASE catalog price.
+    // It does NOT multiply by the item's upgradeLevel (that alternate
+    // Equipment::GetSellPrice(param) path was not used by DiscardSell).
+    // Equipments are validated against EquipmentCatalog by the caller.
+    if (item.equipment && method != Disposition::Sell)
+        return Error::RequiresSubsystem;
+    if (item.equipment && def.kind != Kind::Equipment)
+        return Error::InvalidItem;
     if (method == Disposition::Sell) {
         if (!def.canSell) return Error::ActionDenied;
         out.resource = ResourceType::BoundCoin;
@@ -104,11 +111,15 @@ Proposal RejectConsume(Error err) { return Proposal{err, {}, false}; }
 } // namespace
 
 DispositionPlan ItemLifecycle::PrepareDisposition(
-        const State& state, const Catalog& catalog,
+        const State& state, const EquipmentState& equipped,
+        const Catalog& catalog, const EquipmentCatalog& equipment,
         const std::vector<DispositionLine>& lines,
         std::uint64_t expectedRevision, std::int64_t nowUnix) {
     Error err = BeforeAction(state, catalog, expectedRevision);
     if (err != Error::None) return RejectDisposition(err);
+    if (EquipmentDomain::Validate(state, equipped, catalog, equipment) !=
+        EquipmentError::None)
+        return RejectDisposition(Error::InvalidState);
     if (lines.empty() || lines.size() > MaxContainerSlots)
         return RejectDisposition(Error::InvalidAmount);
 
@@ -146,17 +157,26 @@ DispositionPlan ItemLifecycle::PrepareDisposition(
         next.revision = state.revision;
     }
     next.revision = state.revision + 1;
+    // Refuse to publish a candidate with malformed equipment metadata or
+    // a collision between bag/storage and the worn set.
+    if (EquipmentDomain::Validate(next, equipped, catalog, equipment) !=
+        EquipmentError::None)
+        return RejectDisposition(Error::InvalidState);
     plan.changed = true;
     plan.candidate = std::move(next);
     return plan;
 }
 
 Proposal ItemLifecycle::ConsumeSlots(
-        const State& state, const Catalog& catalog,
+        const State& state, const EquipmentState& equipped,
+        const Catalog& catalog, const EquipmentCatalog& equipment,
         const std::vector<ConsumeSlotLine>& lines,
         std::uint64_t expectedRevision, std::int64_t nowUnix) {
     Error err = BeforeAction(state, catalog, expectedRevision);
     if (err != Error::None) return RejectConsume(err);
+    if (EquipmentDomain::Validate(state, equipped, catalog, equipment) !=
+        EquipmentError::None)
+        return RejectConsume(Error::InvalidState);
     if (lines.empty() || lines.size() > MaxContainerSlots)
         return RejectConsume(Error::InvalidAmount);
     State next = state;
@@ -186,6 +206,9 @@ Proposal ItemLifecycle::ConsumeSlots(
         next.revision = state.revision;
     }
     next.revision = state.revision + 1;
+    if (EquipmentDomain::Validate(next, equipped, catalog, equipment) !=
+        EquipmentError::None)
+        return RejectConsume(Error::InvalidState);
     return Proposal{Error::None, std::move(next), true};
 }
 } // namespace mistland::inventory

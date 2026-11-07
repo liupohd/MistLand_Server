@@ -260,6 +260,29 @@ const EquipmentDefinition* EquipmentCatalog::Find(
     return it == definitions_.end() ? nullptr : &it->second;
 }
 
+EquipmentError EquipmentDomain::ValidateLooseItem(
+        const Item& item, const Catalog& items,
+        const EquipmentCatalog& definitions) {
+    const Definition* generic = items.Find(item.definitionId);
+    const EquipmentDefinition* spec = definitions.Find(item.definitionId);
+    if (!generic || generic->kind != Kind::Equipment ||
+        !spec || !DefinitionValid(*spec, items))
+        return EquipmentError::MissingDefinition;
+    if (!item.equipment || item.quantity != 1 ||
+        item.expiresAtUnix < 0 || !ValidHexId(item.instanceId))
+        return EquipmentError::InvalidItem;
+    if (!item.equipment->identified) {
+        // Domain::Validate checks this too; repeat it here so isolated
+        // callers cannot launder unidentified pieces with hidden rolls.
+        if (item.equipment->rarity != 0 ||
+            item.equipment->upgradeLevel != 0 ||
+            !item.equipment->affixes.empty())
+            return EquipmentError::InvalidAttributes;
+        return EquipmentError::None;
+    }
+    return CheckWornItem(item, spec->slot, items, definitions);
+}
+
 EquipmentError EquipmentDomain::Validate(
         const State& inventory, const EquipmentState& equipment,
         const Catalog& items, const EquipmentCatalog& definitions) {
@@ -276,8 +299,18 @@ EquipmentError EquipmentDomain::Validate(
     }
     std::unordered_set<std::string> seen;
     for (const auto* slots : {&inventory.bag, &inventory.storage}) {
-        for (const auto& entry : *slots)
-            if (entry) seen.insert(entry->instanceId);
+        for (const auto& entry : *slots) {
+            if (!entry) continue;
+            const Definition* def = items.Find(entry->definitionId);
+            if (!def) return EquipmentError::MissingDefinition;
+            if (def->kind == Kind::Equipment) {
+                const EquipmentError validated = ValidateLooseItem(
+                    *entry, items, definitions);
+                if (validated != EquipmentError::None) return validated;
+            }
+            if (!seen.insert(entry->instanceId).second)
+                return EquipmentError::DuplicateInstance;
+        }
     }
     for (std::size_t index = 0; index < MainEquipmentSlots; ++index) {
         const auto& entry = equipment.worn[index];
