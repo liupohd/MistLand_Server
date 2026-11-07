@@ -327,7 +327,8 @@ void VerifyRewardDeliveryAndPlayerIntent() {
     oneFree.bag[4].reset();
     const Proposal insufficient = Domain::GrantBatch(
         oneFree, catalog,
-        {MakeItem('f', 1, 10), MakeItem('9', 2, 1), MakeItem('8', 2, 1)},
+        {MakeItem('f', 1, 10), MakeItem('9', 2, 1),
+         MakeItem('8', 2, 1, true)},
         42, 100);
     CheckError(insufficient, Error::NoSpace,
                "mixed reward batch is all-or-nothing");
