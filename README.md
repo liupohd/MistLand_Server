@@ -59,3 +59,6 @@ O unico InventoryDomain foi estendido com UsePolicy por definicao; ItemUsePlanne
 
 ## L01G — Recompensas de consumiveis e presentes (fase codigo)
 O mesmo ItemUsePlanner/InventoryDomain agora gera propostas conjuntas para efeitos simples do NorexItem e premios DefGift/RandGift/SelectGift em src/inventory/ItemRewardPlanner.{h,cpp}. O sorteio ponderado ocorre sem reposicao por abertura; todos os premios exigem definicoes auditadas do servidor e IDs proprios. Nem premio nem custo sao aplicados antes da futura transacao unica. Equipamentos/efeitos legados especiais permanecem bloqueados ate os respectivos modulos. MySQL OFF e Unreal intacta. Detalhes: docs/MISTLAND_L01G_RECOMPENSAS.md.
+
+## L02A — Equipamentos originais
+Equipamento comum com 11 slots, troca atomicamente com a mochila, atributos basicos e afixos validados no unico InventoryDomain. Codigo em src/inventory/EquipmentDomain.h/.cpp e docs/MISTLAND_L02A_EQUIPAMENTO_BASE.md. Sem classe por arma nem visual de arma; skins independentes. Identificacao, rolls e demais sistemas serao portados antes de usar MySQL ou Unreal. Ainda nao e gameplay ligado.

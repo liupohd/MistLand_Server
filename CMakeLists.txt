@@ -15,6 +15,7 @@ add_library(MistLandServerCommon STATIC
     src/inventory/ItemLifecycle.cpp
     src/inventory/ItemUsePlanner.cpp
     src/inventory/ItemRewardPlanner.cpp
+    src/inventory/EquipmentDomain.cpp
 )
 target_include_directories(MistLandServerCommon PUBLIC src)
 

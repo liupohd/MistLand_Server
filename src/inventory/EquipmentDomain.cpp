@@ -1,0 +1,286 @@
+#include "inventory/EquipmentDomain.h"
+
+#include <algorithm>
+#include <limits>
+#include <string>
+#include <unordered_set>
+#include <utility>
+
+namespace mistland::inventory {
+namespace {
+
+constexpr std::int64_t MaxApprovedStatPerPiece = 1000000000LL;
+
+bool SlotValid(EquipmentSlot slot) {
+    return static_cast<unsigned>(slot) < MainEquipmentSlots;
+}
+
+bool ValidHexId(const std::string& id) {
+    if (id.size() != 32 || id == std::string(32, '0')) return false;
+    return std::all_of(id.begin(), id.end(), [](unsigned char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+}
+
+bool Expired(const Item& item, std::int64_t now) {
+    return item.expiresAtUnix > 0 && item.expiresAtUnix <= now;
+}
+
+bool DefinitionValid(const EquipmentDefinition& spec,
+                     const Catalog& items) {
+    const Definition* generic = items.Find(spec.definitionId);
+    if (!spec.approved || !generic ||
+        generic->kind != Kind::Equipment || generic->maxStack != 1 ||
+        !SlotValid(spec.slot) || spec.legacyType < 100 ||
+        spec.legacyType > 110 ||
+        static_cast<unsigned>(spec.legacyType - 100) !=
+            static_cast<unsigned>(spec.slot) ||
+        spec.requiredLevel == 0 || spec.maxAffixes > MaxRandomEquipmentAffixes)
+        return false;
+    for (std::size_t i = 0; i < PrimaryEquipmentStats; ++i) {
+        if (spec.baseFlat[i] < 0 ||
+            spec.baseFlat[i] > MaxApprovedStatPerPiece ||
+            spec.affixCap[i] < 0 ||
+            spec.affixCap[i] > MaxApprovedStatPerPiece)
+            return false;
+    }
+    return true;
+}
+
+EquipmentError CheckWornItem(const Item& item, EquipmentSlot slot,
+                             const Catalog& items,
+                             const EquipmentCatalog& definitions) {
+    const Definition* generic = items.Find(item.definitionId);
+    const EquipmentDefinition* spec = definitions.Find(item.definitionId);
+    if (!generic || generic->kind != Kind::Equipment || !spec ||
+        !DefinitionValid(*spec, items))
+        return EquipmentError::MissingDefinition;
+    if (spec->slot != slot) return EquipmentError::InvalidSlot;
+    if (!ValidHexId(item.instanceId) || item.quantity != 1 ||
+        item.expiresAtUnix < 0 || !item.equipment)
+        return EquipmentError::InvalidItem;
+    const EquipmentData& eq = *item.equipment;
+    if (eq.rarity > spec->maxRarity ||
+        eq.upgradeLevel > spec->maxUpgradeLevel ||
+        eq.affixes.size() > spec->maxAffixes)
+        return EquipmentError::InvalidAttributes;
+    if (!eq.identified && !eq.affixes.empty())
+        return EquipmentError::InvalidAttributes;
+    std::array<bool, PrimaryEquipmentStats> seen{};
+    for (const AffixRoll& affix : eq.affixes) {
+        if (affix.typeId == 0 ||
+            affix.typeId > PrimaryEquipmentStats)
+            return EquipmentError::InvalidAttributes;
+        const std::size_t index = affix.typeId - 1;
+        if (seen[index] || affix.value <= 0 ||
+            affix.value > spec->affixCap[index])
+            return EquipmentError::InvalidAttributes;
+        seen[index] = true;
+    }
+    return EquipmentError::None;
+}
+
+EquipmentStatSummary SumStats(const EquipmentState& equipment,
+                              const Catalog& items,
+                              const EquipmentCatalog& definitions) {
+    EquipmentStatSummary out;
+    out.error = EquipmentError::None;
+    for (std::size_t slot = 0; slot < MainEquipmentSlots; ++slot) {
+        if (!equipment.worn[slot]) continue;
+        const Item& item = *equipment.worn[slot];
+        EquipmentError error = CheckWornItem(
+            item, static_cast<EquipmentSlot>(slot), items, definitions);
+        if (error != EquipmentError::None) {
+            out.error = error;
+            return out;
+        }
+        const EquipmentDefinition* spec =
+            definitions.Find(item.definitionId);
+        for (std::size_t stat = 0; stat < PrimaryEquipmentStats; ++stat) {
+            if (out.total[stat] >
+                std::numeric_limits<std::int64_t>::max() -
+                    spec->baseFlat[stat]) {
+                out.error = EquipmentError::StatOverflow;
+                return out;
+            }
+            out.total[stat] += spec->baseFlat[stat];
+        }
+        // Upgrade and rarity are retained as item metadata, but no new
+        // unapproved multiplier is invented by this calculation.
+        if (item.equipment->identified) {
+            for (const AffixRoll& affix : item.equipment->affixes) {
+                const std::size_t index = affix.typeId - 1;
+                if (out.total[index] >
+                    std::numeric_limits<std::int64_t>::max() -
+                        affix.value) {
+                    out.error = EquipmentError::StatOverflow;
+                    return out;
+                }
+                out.total[index] += affix.value;
+            }
+        }
+        ++out.equippedCount;
+    }
+    return out;
+}
+
+EquipmentProposal Rejected(EquipmentError error) {
+    EquipmentProposal out;
+    out.error = error;
+    return out;
+}
+
+EquipmentError Precheck(const State& inventory,
+                         const EquipmentState& equipment,
+                         const Catalog& items,
+                         const EquipmentCatalog& definitions,
+                         std::uint64_t expectedRevision) {
+    if (inventory.revision != expectedRevision)
+        return EquipmentError::RevisionConflict;
+    if (inventory.locked) return EquipmentError::Locked;
+    if (expectedRevision == std::numeric_limits<std::uint64_t>::max())
+        return EquipmentError::RevisionExhausted;
+    return EquipmentDomain::Validate(inventory, equipment, items,
+                                     definitions);
+}
+
+EquipmentProposal Completed(State&& bag, EquipmentState&& worn,
+                            const Catalog& items,
+                            const EquipmentCatalog& definitions) {
+    EquipmentStatSummary summary = SumStats(worn, items, definitions);
+    if (!summary.Ok()) return Rejected(summary.error);
+    ++bag.revision;
+    EquipmentProposal out;
+    out.error = EquipmentError::None;
+    out.changed = true;
+    out.candidateInventory = std::move(bag);
+    out.candidateEquipment = std::move(worn);
+    out.derivedStats = std::move(summary);
+    return out;
+}
+} // namespace
+
+bool EquipmentCatalog::Register(EquipmentDefinition definition,
+                                const Catalog& items) {
+    if (!DefinitionValid(definition, items)) return false;
+    return definitions_.emplace(definition.definitionId,
+                                std::move(definition)).second;
+}
+
+const EquipmentDefinition* EquipmentCatalog::Find(
+        std::uint32_t definitionId) const {
+    auto it = definitions_.find(definitionId);
+    return it == definitions_.end() ? nullptr : &it->second;
+}
+
+EquipmentError EquipmentDomain::Validate(
+        const State& inventory, const EquipmentState& equipment,
+        const Catalog& items, const EquipmentCatalog& definitions) {
+    if (Domain::Validate(inventory, items) != Error::None)
+        return EquipmentError::InvalidState;
+    std::unordered_set<std::string> seen;
+    for (const auto* slots : {&inventory.bag, &inventory.storage}) {
+        for (const auto& entry : *slots)
+            if (entry) seen.insert(entry->instanceId);
+    }
+    for (std::size_t index = 0; index < MainEquipmentSlots; ++index) {
+        const auto& entry = equipment.worn[index];
+        if (!entry) continue;
+        EquipmentError error = CheckWornItem(
+            *entry, static_cast<EquipmentSlot>(index), items, definitions);
+        if (error != EquipmentError::None) return error;
+        if (!seen.insert(entry->instanceId).second)
+            return EquipmentError::DuplicateInstance;
+    }
+    return SumStats(equipment, items, definitions).error;
+}
+
+EquipmentStatSummary EquipmentDomain::Recalculate(
+        const State& inventory, const EquipmentState& equipment,
+        const Catalog& items, const EquipmentCatalog& definitions) {
+    EquipmentStatSummary summary;
+    const EquipmentError valid = Validate(inventory, equipment,
+                                          items, definitions);
+    if (valid != EquipmentError::None) {
+        summary.error = valid;
+        return summary;
+    }
+    return SumStats(equipment, items, definitions);
+}
+
+EquipmentProposal EquipmentDomain::PutOn(
+        const State& inventory, const EquipmentState& equipment,
+        const Catalog& items, const EquipmentCatalog& definitions,
+        std::size_t bagSlot, const std::string& expectedInstanceId,
+        std::uint64_t expectedRevision, std::uint32_t trustedCharacterLevel,
+        std::int64_t nowUnix) {
+    const EquipmentError checked = Precheck(
+        inventory, equipment, items, definitions, expectedRevision);
+    if (checked != EquipmentError::None) return Rejected(checked);
+    if (bagSlot >= inventory.unlockedBagSlots)
+        return Rejected(EquipmentError::InvalidSlot);
+    const auto& source = inventory.bag[bagSlot];
+    if (!source) return Rejected(EquipmentError::EmptySlot);
+    if (source->instanceId != expectedInstanceId)
+        return Rejected(EquipmentError::SnapshotMismatch);
+    if (Expired(*source, nowUnix)) return Rejected(EquipmentError::Expired);
+    const EquipmentDefinition* spec =
+        definitions.Find(source->definitionId);
+    if (!spec) return Rejected(EquipmentError::MissingDefinition);
+    EquipmentError validItem = CheckWornItem(
+        *source, spec->slot, items, definitions);
+    if (validItem != EquipmentError::None) return Rejected(validItem);
+    if (!source->equipment->identified)
+        return Rejected(EquipmentError::NotIdentified);
+    if (trustedCharacterLevel < spec->requiredLevel)
+        return Rejected(EquipmentError::LevelRestricted);
+
+    State bag = inventory;
+    EquipmentState worn = equipment;
+    // An occupied slot is returned to the exact bag slot just vacated.
+    // It works even when the bag is otherwise full, preserving both IDs.
+    std::swap(bag.bag[bagSlot],
+              worn.worn[static_cast<std::size_t>(spec->slot)]);
+    return Completed(std::move(bag), std::move(worn), items, definitions);
+}
+
+EquipmentProposal EquipmentDomain::TakeOff(
+        const State& inventory, const EquipmentState& equipment,
+        const Catalog& items, const EquipmentCatalog& definitions,
+        EquipmentSlot slot, const std::string& expectedInstanceId,
+        std::uint64_t expectedRevision,
+        std::optional<std::size_t> targetBagSlot) {
+    const EquipmentError checked = Precheck(
+        inventory, equipment, items, definitions, expectedRevision);
+    if (checked != EquipmentError::None) return Rejected(checked);
+    if (!SlotValid(slot)) return Rejected(EquipmentError::InvalidSlot);
+    const auto& equipped =
+        equipment.worn[static_cast<std::size_t>(slot)];
+    if (!equipped) return Rejected(EquipmentError::EmptySlot);
+    if (equipped->instanceId != expectedInstanceId)
+        return Rejected(EquipmentError::SnapshotMismatch);
+
+    std::size_t destination = inventory.unlockedBagSlots;
+    if (targetBagSlot) {
+        if (*targetBagSlot >= inventory.unlockedBagSlots)
+            return Rejected(EquipmentError::InvalidSlot);
+        destination = *targetBagSlot;
+        if (inventory.bag[destination])
+            return Rejected(EquipmentError::NoSpace);
+    } else {
+        for (std::size_t i = 0; i < inventory.unlockedBagSlots; ++i) {
+            if (!inventory.bag[i]) {
+                destination = i;
+                break;
+            }
+        }
+        if (destination == inventory.unlockedBagSlots)
+            return Rejected(EquipmentError::NoSpace);
+    }
+    State bag = inventory;
+    EquipmentState worn = equipment;
+    std::swap(bag.bag[destination],
+              worn.worn[static_cast<std::size_t>(slot)]);
+    return Completed(std::move(bag), std::move(worn), items, definitions);
+}
+} // namespace mistland::inventory
