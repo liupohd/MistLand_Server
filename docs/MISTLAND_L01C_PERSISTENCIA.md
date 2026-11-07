@@ -25,3 +25,17 @@ O CMake adiciona MySqlInventoryRepository.cpp ao MistLandServerCommon existente 
 
 ## Proxima etapa obrigatoria
 Portar login, selecao e criacao real do personagem do legado, migrar catalogo XML auditado para mistland_item_definition e conectar o Gateway/Unreal ao repositorio somente apos autorizacao de personagem. Isso e parte do mesmo L01, nao um novo sistema.
+
+
+## Auditoria aprofundada do catálogo XML original
+
+Fonte: Google Drive do servidor antigo, src/config/gameworld/itemmanager.xml e src/gameworld/item/itempool.cpp. O índice XML contém **90 grupos e 16.710 elementos path**. Comparando com as chamadas ativas de LOADEQUIPMENT/LOADITEM em ItemPool::Init, **16.243 referências pertencem a grupos efetivamente carregados por essa rotina**. Há quatro grupos adicionais no índice: GouYu (41), ShiPin1 (3), ShiPin2 (3) e Virtual (420), não carregados por aquelas chamadas. Uma chamada flyHuTui está comentada no C++ antigo; não tratá-la como categoria ativa só por aparecer no código.
+
+A classificação é feita pela implementação original:
+- Classes Equipment por LOADEQUIPMENT (TouKui, YiFu, WuQi, equipamentos de montaria, wing, halo e outras variantes).
+- ExpenseNorex por NorexItem; Other por OtherItem.
+- DefGift, RandGift, SelectGift e SelectGift1 pelas classes próprias de presente.
+
+Cada arquivo de item contém ID, pile_limit, restrições e vários parâmetros específicos; esses campos **não são equivalentes automaticamente** aos novos kind/maxStack/allowStorage/allowSplit. Por exemplo, item/equipment/65300.xml inclui hp=300000 e fangyu=15000 — valores originais que violariam o objetivo de rebalanceamento se copiados diretamente. item/other/50105.xml usa pile_limit=9999, o que confirma a existência de pilhas grandes no legado, mas NÃO autoriza todas as categorias a aceitar split, storage ou consumo.
+
+**Decisão permanente:** importar primeiro o catálogo como dados auditados e aprovados, não copiar todos os 16.710 XMLs nem os bônus/limites cegamente. A migração deve rejeitar IDs duplicados, arquivos faltantes, grupos desconhecidos, pile_limit inválido e informações de equipamento inconsistentes; registrar a decisão de incluir/excluir cada categoria, preservando a referência ao XML original. Nenhum seed de item foi inserido no novo MySQL nesta etapa.
