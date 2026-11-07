@@ -1,0 +1,115 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+// Server-owned inventory domain. No UI, packet layout or fake persistence.
+namespace mistland::inventory {
+
+constexpr std::uint32_t StateSchemaVersion = 1;
+constexpr std::size_t MaxContainerSlots = 1024; // Input cap, NOT gameplay limit.
+constexpr std::size_t MaxItemAffixes = 16;
+
+enum class Kind : std::uint8_t {
+    Consumable = 1, Material = 2, Gift = 3, Equipment = 4, Other = 5
+};
+
+struct Definition {
+    std::uint32_t id = 0;
+    Kind kind = Kind::Other;
+    std::uint32_t maxStack = 1;
+    bool allowStorage = true;
+    bool allowSplit = false;
+};
+
+class Catalog final {
+public:
+    bool Register(Definition definition);
+    const Definition* Find(std::uint32_t id) const;
+private:
+    std::unordered_map<std::uint32_t, Definition> definitions_;
+};
+
+struct AffixRoll {
+    std::uint32_t typeId = 0;
+    std::int32_t value = 0;
+};
+
+struct EquipmentData {
+    std::uint16_t rarity = 0;
+    bool identified = false;
+    std::uint16_t upgradeLevel = 0;
+    std::vector<AffixRoll> affixes;
+};
+
+struct Item {
+    std::string instanceId;       // Server-allocated 128-bit hexadecimal ID.
+    std::uint32_t definitionId = 0; // Catalog ID, not instance ID.
+    std::uint32_t quantity = 0;
+    bool bound = false;
+    std::int64_t expiresAtUnix = 0; // Zero: never expires.
+    std::uint64_t allocatedPrice = 0;
+    std::optional<EquipmentData> equipment;
+};
+
+enum class Container : std::uint8_t { Bag = 1, Storage = 2 };
+struct Slot {
+    Container container = Container::Bag;
+    std::size_t index = 0;
+};
+
+struct State {
+    std::uint32_t schemaVersion = StateSchemaVersion;
+    std::uint64_t revision = 0;
+    std::size_t unlockedBagSlots = 0;
+    std::size_t unlockedStorageSlots = 0;
+    bool locked = false;
+    std::vector<std::optional<Item>> bag;
+    std::vector<std::optional<Item>> storage;
+};
+
+enum class Error : std::uint8_t {
+    None, SchemaMismatch, InvalidState, InvalidDefinition, InvalidItem,
+    DuplicateInstance, Locked, RevisionConflict, InvalidSlot, EmptySource,
+    NoSpace, InvalidAmount, NotSplittable, Expired, StorageDenied,
+    RevisionExhausted
+};
+
+// This is a PROPOSED next state. A persistence layer must commit the
+// candidate using compare-and-swap on expectedRevision before publishing it.
+struct Proposal {
+    Error error = Error::InvalidState;
+    State candidate;
+    bool changed = false;
+    bool Ok() const { return error == Error::None; }
+};
+
+struct ItemIdAllocator {
+    virtual ~ItemIdAllocator() = default;
+    virtual std::string NextInstanceId() = 0;
+};
+
+class Domain final {
+public:
+    static Error Validate(const State& state, const Catalog& catalog);
+    // Player intents: caller MUST verify authenticated ownership.
+    static Proposal Move(const State& state, const Catalog& catalog,
+                         Slot from, Slot to, std::uint64_t expectedRevision,
+                         std::int64_t nowUnix);
+    static Proposal Split(const State& state, const Catalog& catalog,
+                          Slot source, std::uint32_t amount,
+                          std::uint64_t expectedRevision, std::int64_t nowUnix,
+                          ItemIdAllocator& ids);
+    // Server-only intents: NEVER expose directly as client requests.
+    static Proposal Grant(const State& state, const Catalog& catalog,
+                          const Item& issuedItem, std::uint64_t expectedRevision,
+                          std::int64_t nowUnix);
+    static Proposal Consume(const State& state, const Catalog& catalog,
+                            Slot source, std::uint32_t amount,
+                            std::uint64_t expectedRevision, std::int64_t nowUnix);
+};
+} // namespace mistland::inventory

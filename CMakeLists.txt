@@ -8,7 +8,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Todos os executaveis na mesma pasta (Visual Studio acrescenta Debug/Release).
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/MistLand")
 
-add_library(MistLandServerCommon STATIC src/servercommon/Net.cpp)
+add_library(MistLandServerCommon STATIC
+    src/servercommon/Net.cpp
+    src/inventory/InventoryDomain.cpp
+)
 target_include_directories(MistLandServerCommon PUBLIC src)
 
 if(WIN32)

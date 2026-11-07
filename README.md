@@ -38,3 +38,6 @@ Trabalhar direto na main. Nenhuma branch, suite ou projeto paralelo de testes. C
 
 ## Rota de portabilidade do legado
 A ordem técnica para portar mecanicas reais do cliente e servidor originais esta registrada em [docs/MISTLAND_PORTE_LEGADO.md](docs/MISTLAND_PORTE_LEGADO.md). Primeiro personagens/inventario/equipamentos, depois habilidades/mundo; sem copiar pacotes inseguros ou multiplicadores P2W. Este documento e um checkpoint de auditoria, nao gameplay novo.
+
+## L01A — Inventario e armazem autoritativos
+O nucleo real das operacoes de bolsa e deposito (validacao, mover, trocar, unir pilhas, dividir, consumir e registrar itens emitidos pelo servidor) agora compila dentro de MistLandServerCommon. Consulte [docs/MISTLAND_L01_INVENTORY_CORE.md](docs/MISTLAND_L01_INVENTORY_CORE.md). Ainda nao ha catalogo, banco ou cliente integrados: nao existe inventario jogavel ate o L01B e a persistencia real.
