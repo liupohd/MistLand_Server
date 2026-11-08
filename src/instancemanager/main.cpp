@@ -26,6 +26,9 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 constexpr std::uint16_t FirstWorldPort = 7800;
 constexpr std::size_t MaxInstances = 16;
+// Worlds send a heartbeat every 3 seconds. Ten seconds allows brief stalls
+// but never exposes an expired READY route to the Gateway.
+constexpr auto HeartbeatLease = std::chrono::seconds(10);
 volatile std::sig_atomic_t stopRequested = 0;
 
 #ifdef _WIN32
@@ -46,6 +49,7 @@ struct Instance {
     std::uint16_t port = 0;
     bool ready = false;
     std::string token;
+    std::chrono::steady_clock::time_point lastHeartbeat{};
 #ifdef _WIN32
     HANDLE handle = nullptr;
 #else
@@ -215,6 +219,7 @@ bool LaunchInstance(const fs::path& executable, const std::string& id,
     instance.port = port;
     instance.ready = false;
     instance.token = token;
+    instance.lastHeartbeat = {};
     return true;
 }
 
@@ -227,6 +232,18 @@ void ReapExited(std::vector<Instance>& instances) {
             std::cout << "World encerrou: " << it->id << " (" << it->port << ")\n";
             CloseExited(*it);
             it = instances.erase(it);
+        }
+    }
+}
+
+void ExpireStaleInstances(std::vector<Instance>& instances) {
+    const auto now = std::chrono::steady_clock::now();
+    for (Instance& instance : instances) {
+        if (instance.ready && now - instance.lastHeartbeat >= HeartbeatLease) {
+            instance.ready = false;
+            std::cout << "World perdeu heartbeat: " << instance.id
+                      << " porta " << instance.port
+                      << "; marcando como PENDING.\n";
         }
     }
 }
@@ -248,33 +265,54 @@ std::string HandleCommand(const std::string& command,
     if (command == "PING") return "PONG";
     if (command == "STATUS") return "INSTANCES " + std::to_string(instances.size());
 
-    if (command.rfind("READY ", 0) == 0) {
-        // READY <instanceId> <port> <bootToken> from Unreal's server-only GameMode.
-        const std::size_t first = command.find(' ', 6);
+    const bool isReady = command.rfind("READY ", 0) == 0;
+    const bool isHeartbeat = command.rfind("HEARTBEAT ", 0) == 0;
+    if (isReady || isHeartbeat) {
+        // READY/HEARTBEAT <instanceId> <port> <launchToken>, loopback only.
+        // A HEARTBEAT cannot make a world ready; only READY after StartPlay
+        // or an explicit re-registration can restore an expired lease.
+        const std::size_t prefixLength = isHeartbeat ? 10 : 6;
+        const std::string errorFormat =
+            isHeartbeat ? "ERR_HEARTBEAT_FORMAT" : "ERR_READY_FORMAT";
+        const std::size_t first = command.find(' ', prefixLength);
         const std::size_t second = first == std::string::npos
             ? std::string::npos : command.find(' ', first + 1);
         if (first == std::string::npos || second == std::string::npos) {
-            return "ERR_READY_FORMAT";
+            return errorFormat;
         }
-        const std::string id = command.substr(6, first - 6);
+        const std::string id =
+            command.substr(prefixLength, first - prefixLength);
         const std::string portText =
             command.substr(first + 1, second - first - 1);
         const std::string token = command.substr(second + 1);
         if (!ValidId(id) || portText.empty() || portText.size() > 5 ||
             !std::all_of(portText.begin(), portText.end(), [](unsigned char ch) {
                 return ch >= '0' && ch <= '9';
+            }) ||
+            token.size() != 32 ||
+            !std::all_of(token.begin(), token.end(), [](unsigned char ch) {
+                return (ch >= 'a' && ch <= 'f') ||
+                       (ch >= 'A' && ch <= 'F') ||
+                       (ch >= '0' && ch <= '9');
             })) {
-            return "ERR_READY_FORMAT";
+            return errorFormat;
         }
         const auto it = std::find_if(instances.begin(), instances.end(),
             [&id](const Instance& instance) { return instance.id == id; });
         if (it == instances.end()) return "ERR_NOT_FOUND";
         if (std::to_string(it->port) != portText || it->token != token) {
-            return "ERR_READY_DENIED";
+            return isHeartbeat ? "ERR_HEARTBEAT_DENIED" : "ERR_READY_DENIED";
         }
         if (!IsRunning(*it)) return "ERR_NOT_RUNNING";
+        if (isHeartbeat && !it->ready) return "ERR_NOT_READY";
+
+        it->lastHeartbeat = std::chrono::steady_clock::now();
+        if (isHeartbeat) return "HEARTBEAT_ACK";
+
+        if (!it->ready) {
+            std::cout << "World pronto: " << it->id << " porta " << it->port << '\n';
+        }
         it->ready = true;
-        std::cout << "World pronto: " << it->id << " porta " << it->port << '\n';
         return "READY_ACK";
     }
 
@@ -370,6 +408,7 @@ int main() {
 
     while (!stopRequested) {
         ReapExited(instances);
+        ExpireStaleInstances(instances);
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(listener, &readable);
@@ -392,6 +431,8 @@ int main() {
         SetReceiveTimeout(peer, 3);
         std::string request;
         if (ReceiveLine(peer, request)) {
+            // A delayed command must not revive a lease that already expired.
+            ExpireStaleInstances(instances);
             const std::string reply = HandleCommand(request, instances,
                                                     worldExecutable);
             SendLine(peer, reply);
