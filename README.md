@@ -98,3 +98,6 @@ Corrigida a variavel de quantidade da geracao de premios no `ItemRewardPlanner`.
 
 ## C07 — Lease de instâncias Unreal com heartbeat
 [C07 — expiração do estado READY](docs/MISTLAND_C07_INSTANCE_HEARTBEAT.md): InstanceManager exige HEARTBEAT a cada 3s do GameMode Unreal (cliente C25), com prazo de 10s. Se o heartbeat expirar, WHERE retorna PORT (Gateway: WORLD_PENDING) em vez de encaminhar para uma instância possivelmente parada. READY validado é obrigatório para a recuperação; identidade, porta, token e processo são conferidos. Desenvolvimento local loopback, sem autenticação pública ou handoff de personagens.
+
+## C09 — Banco de personagens e retorno ao Manny
+[C09 — personagens ligados à conta real](docs/MISTLAND_C09_CHARACTERS_REAL.md): migração de 4 slots grátis + 3 VIP bloqueados, personagens no banco mistland e papel do role_id; MetaHuman C43/C44 pausado no cliente. Requer instalar SQL no MySQL local, sem branches ou testes paralelos.
